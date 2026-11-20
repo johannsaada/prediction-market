@@ -1,0 +1,674 @@
+"""Strategy "sports_all": predict EVERY game-level sports market and bet our pick.
+
+For each game starting before CUTOFF:
+1. Build one score distribution from DraftKings odds (via ESPN) blended with
+   our own stats (season points for/against, World Football Elo).
+2. Read every Polymarket game market off that distribution (winner,
+   spreads, totals, team totals, halves, quarters, exact score, BTTS...).
+3. Paper-bet $STAKE on the outcome our model finds more likely, at the
+   current ask. No bankroll limit: this run exists to measure the model.
+
+Player props, corners and esports have no data source yet and are skipped.
+
+Model v3 (strategy "sports_v3", same markets, same run) pools v2 with the
+Polymarket mid price in log-odds; weights fitted on the night of 12-13 Nov
+(see V3_WEIGHTS). Period and team-total markets follow the market only,
+because v2 was worse than useless there.
+
+Model v4 (strategy "sports_v4") is v3 built on Pinnacle odds instead of
+DraftKings (the-odds-api for US sports, api-football for soccer), field by
+field where Pinnacle quotes it; without Pinnacle it is v3. The v2-type
+probability on Pinnacle odds is stored in predictions.p_pin, missing players
+(api-football, soccer only) in predictions.absents as "home-away".
+
+Model v5 (strategy "sports_v5") picks like v4 but does not pay the ask: it
+posts a $STAKE buy order at the best bid, no fee, kept until kick-off. The
+order and the size already waiting at that price (the queue ahead of us) go
+to the table maker_orders; scripts.maker_fill decides the next morning, from
+the real Polymarket trades, how much of it was filled. Sizes at the best bid
+and ask of every token are stored in predictions.bid_size / ask_size.
+
+Model v6 (strategy "sports_v6", bought at the ask like v4) is the v4 pool with
+its weights refitted per bet type on every resolved market so far
+(scripts.fit_v6 -> data/v6_weights.json, probability in predictions.p_v6).
+Without that file there is no v6.
+
+Model v7 (strategy "sports_v7", bought at the ask) takes the v6 pick only when
+the book of the picked outcome is cheap: ask - bid <= V7_MAX_SPREAD. Chosen on
+19 Nov: our model does not beat the Polymarket price, we lose about what the
+spread costs us, and the v3 picks on books of 2c or less lost -3.2% (nights
+13-18) instead of -6.0%. Betting only where the model sees an edge was worse
+(-25%): when it disagrees with the market, the market is right.
+
+Model v8 (strategy "sports_v8", run with --late every 2 hours, from GitHub
+Actions) is the v7 rule taken late: on the markets of the evening run whose
+game starts within LATE_WINDOW, with fresh Polymarket books and Pinnacle odds.
+Chosen on 20 Nov: after our 18h picks the price moved against us (-1.4c):
+the market learns things (missing players, line-ups) that we only see if we
+bet closer to kick-off. Only the markets the evening run priced are bet, so
+that v8 and v7 are compared on the same games. A late run writes its
+predictions with model LATE_MODEL and bets nothing for v2-v7.
+
+Pre-bet checks, reason stored in predictions.alert:
+- no bet: the ESPN game is not "scheduled" (postponed, cancelled) or the
+  kick-off times disagree;
+- bet but tagged: a market where v2 and a tight Polymarket book differ by
+  more than MAX_DISAGREEMENT, or a whole game where SUSPECT_SHARE of the
+  markets do (the ranking measures these tags separately).
+"""
+
+import asyncio
+import json
+import math
+import re
+import sys
+import uuid
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import httpx
+
+from app.connectors.polymarket.client import PolymarketClient
+from app.connectors.polymarket.clob import ClobClient
+from app.connectors.polymarket.parser import fee_rate, parse_list
+from app.database.sqlite import connect
+from app.sports import elo, espn, pinnacle
+from app.sports.model import (BOOK_WEIGHT, SPORT, book_margin, book_total, clamp, devig,
+                              logit_pool, own_margin_total, soccer_elo_1x2)
+from app.sports.scores import GoalsGame, PointsGame, fit_1x2, fit_total_goals
+
+STRATEGY = "sports_all"
+MODEL_VERSION = "v2-score-book70-own30"
+V3_STRATEGY = "sports_v3"
+# z = w_model * logit(v2) + w_mid * logit(Polymarket mid). Fitted by logistic
+# regression on 3256 resolved markets (12-13 Nov), rounded.
+V3_WEIGHTS = {"main": (0.4, 0.5), "other": (0.0, 1.0)}
+V3_MAX_SPREAD = 0.10  # wider books: the mid is not a price, keep v2 (shrunk)
+V4_STRATEGY = "sports_v4"
+V5_STRATEGY = "sports_v5"
+V6_STRATEGY = "sports_v6"
+V6_WEIGHTS = Path("data/v6_weights.json")
+V7_STRATEGY = "sports_v7"
+V7_MAX_SPREAD = 0.02
+V8_STRATEGY = "sports_v8"
+LATE_WINDOW = timedelta(hours=2, minutes=15)  # runs every 2 hours, with some overlap
+LATE_MODEL = "v8-late"
+MAKER_ORDERS = """
+CREATE TABLE IF NOT EXISTS maker_orders (
+    strategy TEXT NOT NULL, taken_at TEXT NOT NULL, token_id TEXT NOT NULL, other_token TEXT,
+    condition_id TEXT, event_id TEXT, market_id TEXT NOT NULL, question TEXT, outcome TEXT NOT NULL,
+    start_time TEXT NOT NULL, end_date TEXT, price REAL NOT NULL, contracts REAL NOT NULL,
+    queue REAL NOT NULL,             -- contracts already waiting at our price when we posted
+    status TEXT NOT NULL DEFAULT 'resting',  -- resting / filled / partial / unfilled
+    filled REAL, traded REAL, checked_at TEXT,
+    PRIMARY KEY (strategy, market_id)
+);
+"""
+ODDS_FIELDS = ("ml_home", "ml_away", "ml_draw", "spread_home", "spread_home_odds", "spread_away_odds",
+               "total", "over_odds", "under_odds")
+# Pre-bet checks. Hard ones ("BLOQUÉ") stop the bet; soft ones only tag it,
+# so that we can measure whether a big disagreement is a trap or a chance.
+MAX_START_GAP_H = 3      # ESPN and Polymarket kick-off times disagree: maybe not the same game
+MAX_DISAGREEMENT = 0.30  # v2 vs Polymarket mid on a tight book: the market knows something we don't
+SUSPECT_SHARE = 0.25     # share of a game's markets in big disagreement: the whole game is suspect
+STAKE = 10.0
+
+
+def next_morning(now: datetime) -> str:
+    """06:00 UTC after tonight's games: the default cutoff."""
+    day = now + timedelta(days=1) if now.hour >= 6 else now
+    return day.strftime("%Y-%m-%dT06:00:00Z")
+
+
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+LATE = "--late" in sys.argv  # v8 run: games starting within LATE_WINDOW, v8 bets only
+CUTOFF = ARGS[0] if ARGS else ((datetime.now(timezone.utc) + LATE_WINDOW).strftime("%Y-%m-%dT%H:%M:%SZ") if LATE
+                               else next_morning(datetime.now(timezone.utc)))
+DRY = "--dry" in sys.argv  # test run: everything is computed and printed, nothing is saved
+
+# Share of the points/goals scored in each period (late fouls and overtime
+# make basketball second halves richer; football scores most in Q2 and Q4).
+BASKETBALL_PERIODS = {None: 1.0, "first_half": 0.48, "second_half": 0.52,
+                      "q1": 0.245, "q2": 0.235, "q3": 0.24, "q4": 0.28}
+FOOTBALL_PERIODS = {None: 1.0, "first_half": 0.5, "second_half": 0.5,
+                    "q1": 0.19, "q2": 0.31, "q3": 0.21, "q4": 0.29}
+GOAL_PERIODS = {None: 1.0, "first_half": 0.45, "second_half": 0.55}
+
+PREDICTIONS = """
+CREATE TABLE IF NOT EXISTS predictions (
+    taken_at TEXT NOT NULL, model TEXT NOT NULL, event_slug TEXT, market_id TEXT NOT NULL,
+    token_id TEXT NOT NULL, token_index INTEGER, label TEXT, market_type TEXT, line REAL,
+    start_time TEXT, p_model REAL, p_book REAL, p_own REAL, best_ask REAL, best_bid REAL,
+    cost REAL, edge REAL, bet INTEGER, PRIMARY KEY (taken_at, token_id)
+);
+"""
+
+
+def v3(p_v2: float, kind: str, ask: float | None, bid: float | None) -> float:
+    """Model v3 probability that token 0 wins (inputs are token 0 prices)."""
+    period, base = split_kind(kind or "")
+    group = "main" if period is None and base in ("moneyline", "spreads", "totals") else "other"
+    w_model, w_mid = V3_WEIGHTS[group]
+    logit = lambda p: math.log(clamp(p) / (1 - clamp(p)))
+    if ask is None or bid is None or ask - bid > V3_MAX_SPREAD:
+        z = (w_model + w_mid) * logit(p_v2) if group == "main" else 0.9 * logit(p_v2)
+    else:
+        z = w_model * logit(p_v2) + w_mid * logit((ask + bid) / 2)
+    return 1 / (1 + math.exp(-z))
+
+
+def load_v6():
+    """Model v6 probability that token 0 wins, or None when scripts.fit_v6 has not been run."""
+    if not V6_WEIGHTS.exists():
+        return None
+    from scripts.fit_v6 import cell, features, prior  # fit_v6 imports this module
+    weights = json.loads(V6_WEIGHTS.read_text(encoding="utf-8"))["weights"]
+
+    def v6(p_model: float, kind: str, ask: float | None, bid: float | None) -> float:
+        theta = weights.get(cell(kind)) or prior(kind)
+        return 1 / (1 + math.exp(-sum(t * x for t, x in zip(theta, features(p_model, ask, bid)))))
+    return v6
+
+
+# ---------- matching Polymarket <-> ESPN ----------
+
+def iso(s: str) -> datetime:
+    s = s.replace(" ", "T").replace("Z", "+00:00")
+    return datetime.fromisoformat(s[:-3] + ":00" if re.search(r"[+-]\d\d$", s) else s)
+
+
+def names(team: dict) -> set[str]:
+    keys = ("name", "short", "abbr", "abbreviation", "alias")
+    return {elo.norm(str(team[k])) for k in keys if team.get(k)}
+
+
+def is_team(label: str, team: dict) -> bool:
+    """Labels are often short ("Commanders"), teams full ("Washington Commanders")."""
+    a = elo.norm(label)
+    return any(a == n or (len(a) > 2 and n.endswith(" " + a)) or (len(n) > 3 and a.endswith(" " + n))
+               for n in names(team))
+
+
+def match(event: dict, games: list[dict]) -> tuple[dict, bool] | None:
+    """ESPN game for a Polymarket event, and whether Polymarket teams[0] is ESPN home."""
+    teams = event.get("teams") or []
+    if len(teams) != 2:
+        return None
+    start = iso(event["startTime"])
+    for g in games:
+        if abs((iso(g["start"]) - start).total_seconds()) > 6 * 3600:
+            continue
+        for t0_home in (True, False):
+            home, away = (teams[0], teams[1]) if t0_home else (teams[1], teams[0])
+            if (is_team(home["name"], g["home"]) or names(home) & names(g["home"])) and \
+               (is_team(away["name"], g["away"]) or names(away) & names(g["away"])):
+                return g, t0_home
+    return None
+
+
+def same_team(a: dict, b: dict) -> bool:
+    return is_team(a["name"], b) or is_team(b["name"], a) or bool(names(a) & names(b))
+
+
+def align(pin: dict, game: dict) -> dict | None:
+    """Pinnacle odds for an ESPN game, flipped if the two sources swap home and away."""
+    if abs((iso(pin["start"]) - iso(game["start"])).total_seconds()) > 6 * 3600:
+        return None
+    if same_team(pin["home"], game["home"]) and same_team(pin["away"], game["away"]):
+        return pin
+    if same_team(pin["home"], game["away"]) and same_team(pin["away"], game["home"]):
+        spread = pin.get("spread_home")
+        return {**pin, "home": pin["away"], "away": pin["home"], "ml_home": pin.get("ml_away"), "ml_away": pin.get("ml_home"),
+                "spread_home": -spread if spread is not None else None,
+                "spread_home_odds": pin.get("spread_away_odds"), "spread_away_odds": pin.get("spread_home_odds")}
+    return None
+
+
+# ---------- game models ----------
+
+def blend(book: float | None, own: float | None) -> float | None:
+    if book is not None and own is not None:
+        return BOOK_WEIGHT * book + (1 - BOOK_WEIGHT) * own
+    return book if book is not None else own
+
+
+def points_game(league: str, game: dict, table: dict) -> tuple[PointsGame, dict] | None:
+    cfg = SPORT[league]
+    own = None
+    hs, as_ = table.get(game["home"]["name"]), table.get(game["away"]["name"])
+    if hs and as_:
+        own = own_margin_total(league, hs, as_, sum(t["pf"] for t in table.values()) / len(table))
+    mu = blend(book_margin(game, cfg["margin_sd"]), own[0] if own else None)
+    total = blend(book_total(game, cfg["total_sd"]), own[1] if own else None)
+    if mu is None or total is None:
+        return None
+    ml = devig(game["ml_home"], game["ml_away"])
+    info = {"p_home_book": ml[0] if ml else None,
+            "p_home_own": PointsGame(own[0], own[1], cfg["margin_sd"], cfg["total_sd"]).p_margin_over(0) if own else None}
+    return PointsGame(mu, total, cfg["margin_sd"], cfg["total_sd"]), info
+
+
+def hockey_game(game: dict, table: dict) -> tuple[GoalsGame, dict] | None:
+    ml = devig(game["ml_home"], game["ml_away"])
+    q = devig(game["over_odds"], game["under_odds"])
+    book_total_goals = fit_total_goals(game["total"], q[0] if q else 0.5) if game["total"] else None
+    hs, as_ = table.get(game["home"]["name"]), table.get(game["away"]["name"])
+    own_total = (hs["pf"] + as_["pa"] + as_["pf"] + hs["pa"]) / 2 if hs and as_ else None
+    own_p = None
+    if hs and as_:
+        own_p = PointsGame(*own_margin_total("nhl", hs, as_, sum(t["pf"] for t in table.values()) / len(table)),
+                           SPORT["nhl"]["margin_sd"], 1).p_margin_over(0)
+    total = blend(book_total_goals, own_total)
+    parts = [(clamp(p), w) for p, w in ((ml[0] if ml else None, BOOK_WEIGHT), (own_p, 1 - BOOK_WEIGHT)) if p]
+    if total is None or not parts:
+        return None
+    p_home = logit_pool(parts)
+    return GoalsGame.fit(p_home, 1 - p_home, total, ot=True), {"p_home_book": ml[0] if ml else None, "p_home_own": own_p}
+
+
+def soccer_game(league: str, game: dict, ratings: dict) -> tuple[GoalsGame, dict] | None:
+    book = devig(game["ml_home"], game["ml_draw"], game["ml_away"])
+    own = None
+    if league in espn.NATIONAL_TEAMS:
+        h, a = ratings.get(elo.norm(game["home"]["name"])), ratings.get(elo.norm(game["away"]["name"]))
+        own = soccer_elo_1x2(h, a) if h and a else None
+    if not book and not own:
+        return None
+    x12 = []
+    for i in range(3):
+        parts = [(clamp(p[i]), w) for p, w in ((book, BOOK_WEIGHT), (own, 1 - BOOK_WEIGHT)) if p]
+        x12.append(logit_pool(parts))
+    s = sum(x12)
+    x12 = [p / s for p in x12]
+    q = devig(game["over_odds"], game["under_odds"])
+    info = {"1x2": x12, "book": book, "own": own}
+    if game["total"]:
+        return GoalsGame.fit(x12[0], x12[2], fit_total_goals(game["total"], q[0] if q else 0.5)), info
+    return fit_1x2(*x12), info  # no total quoted: the draw probability pins the goals
+
+
+def build(lg: str, game: dict, tables: dict, ratings: dict) -> tuple[tuple | None, str]:
+    """(score model and info, sport) for an ESPN game."""
+    if lg in espn.SOCCER:
+        return soccer_game(lg, game, ratings), "soccer"
+    if lg == "nhl":
+        return hockey_game(game, tables.get("nhl", {})), "hockey"
+    return points_game(lg, game, tables.get(lg, {})), "football" if lg in ("nfl", "cfb") else "basketball"
+
+
+# ---------- reading a market off the model ----------
+
+def split_kind(kind: str) -> tuple[str | None, str]:
+    k = kind.removeprefix("soccer_")
+    if k == "halftime_result":
+        return "first_half", "result"
+    for per in ("first_half", "second_half", "q1", "q2", "q3", "q4"):
+        if k.startswith(per + "_"):
+            return per, k[len(per) + 1:]
+        if k.endswith("_" + per):
+            return per, k[: -len(per) - 1]
+    return None, k
+
+
+def team_side(text: str, home: dict, away: dict) -> str | None:
+    """Which team a market text is about ("Czechia vs. Spain: Czechia O/U 0.5")."""
+    part = text.split(":", 1)[1] if ":" in text else text
+    for chunk in (part, text):
+        hits = [(side, t) for side, t in (("home", home), ("away", away))
+                if any(n and n in elo.norm(chunk) for n in names(t) if len(n) > 2)]
+        if len(hits) == 1:
+            return hits[0][0]
+        if len(hits) == 2:  # both named: the one mentioned first
+            pos = {s: min(elo.norm(chunk).find(n) for n in names(t) if len(n) > 2 and n in elo.norm(chunk))
+                   for s, t in hits}
+            return min(pos, key=pos.get)
+    return None
+
+
+def predict(m: dict, model, info: dict, sport: str, home: dict, away: dict) -> tuple[float, float | None, float | None] | None:
+    """(model, book, own) probability that token 0 of market m wins."""
+    kind = m.get("sportsMarketType") or ""
+    period, base = split_kind(kind)
+    outcomes = [str(o) for o in parse_list(m.get("outcomes"))]
+    q, line = m.get("question") or "", m.get("line")
+    goals = isinstance(model, GoalsGame)
+    periods = GOAL_PERIODS if goals else FOOTBALL_PERIODS if sport == "football" else BASKETBALL_PERIODS
+    if period not in periods or len(outcomes) != 2:
+        return None
+    g = model if period is None else model.scaled(periods[period])
+
+    def side(label: str) -> str | None:
+        return "home" if is_team(label, home) else "away" if is_team(label, away) else None
+
+    def flip_if(s: str, p: float) -> float:
+        return p if s == "home" else 1 - p
+
+    yes_no = outcomes[0].lower() == "yes"
+
+    if base == "moneyline" and not yes_no:
+        s = side(outcomes[0])
+        if not s:
+            return None
+        if goals:
+            p_home = g.prob(lambda h, a, ot: h > a)
+            # quarter/half: no overtime, a draw loses both sides
+        else:
+            p_home = g.p_margin_over(0)
+        book = info.get("p_home_book") if period is None else None
+        own = info.get("p_home_own") if period is None else None
+        if period is None and sport != "soccer" and book is not None:
+            parts = [(clamp(book), BOOK_WEIGHT)] + ([(clamp(own), 1 - BOOK_WEIGHT)] if own else [])
+            p_home = logit_pool(parts)
+        return flip_if(s, p_home), (flip_if(s, book) if book is not None else None), (flip_if(s, own) if own is not None else None)
+
+    if base == "moneyline" and yes_no and sport == "soccer" and period is None:
+        title = elo.norm(m.get("groupItemTitle") or "")
+        x12 = info["1x2"]
+        if title.startswith("draw"):
+            i = 1
+        elif side(title) == "home":
+            i = 0
+        elif side(title) == "away":
+            i = 2
+        else:
+            return None
+        return x12[i], (info["book"][i] if info["book"] else None), (info["own"][i] if info["own"] else None)
+
+    if base == "spreads" and line is not None:
+        s = side(outcomes[0])
+        if not s:
+            return None
+        L = float(line)
+        if goals:
+            return g.prob(lambda h, a, ot: ((h - a) if s == "home" else (a - h)) + L > 0), None, None
+        return g.p_margin_over(-L, home=s == "home"), None, None
+
+    if base == "totals" and line is not None and outcomes[0].lower() == "over":
+        if goals:
+            return g.prob(lambda h, a, ot: h + a > float(line)), None, None
+        return g.p_total_over(float(line)), None, None
+
+    if base == "team_totals" and line is not None and outcomes[0].lower() == "over":
+        s = team_side(q, home, away)
+        if not s:
+            return None
+        if goals:
+            return g.prob(lambda h, a, ot: (h if s == "home" else a) > float(line)), None, None
+        return g.p_team_over(float(line), s == "home"), None, None
+
+    if not goals or not yes_no:
+        return None
+
+    if base == "exact_score":
+        found = re.search(r"Exact Score: (.+?) (\d+) - (\d+) (.+?)\?", q)
+        if not found:
+            return None
+        s = team_side(found.group(1), home, away)
+        if not s:
+            return None
+        x, y = int(found.group(2)), int(found.group(3))
+        hx, ay = (x, y) if s == "home" else (y, x)
+        return g.prob(lambda h, a, ot: h == hx and a == ay), None, None
+
+    if base == "both_teams_to_score":
+        return g.prob(lambda h, a, ot: h > 0 and a > 0), None, None
+
+    if base == "result":  # "X leading at halftime?", "X to win the second half?"
+        if "draw" in q.lower():
+            return g.prob(lambda h, a, ot: h == a), None, None
+        s = team_side(q, home, away)
+        if not s:
+            return None
+        return g.prob(lambda h, a, ot: (h > a) if s == "home" else (a > h)), None, None
+
+    if base == "first_to_score":
+        if "neither" in q.lower():
+            return g.prob(lambda h, a, ot: h == 0 and a == 0), None, None
+        s = team_side(q.split(" vs")[0], home, away)
+        return (g.p_first_to_score(s == "home"), None, None) if s else None
+
+    return None
+
+
+# ---------- main ----------
+
+async def main() -> None:
+    now = datetime.now(timezone.utc)
+    with connect() as conn:
+        conn.executescript(PREDICTIONS)
+        if LATE:
+            # The markets of the last evening run (taken at 16:00 UTC, so less than 16 hours ago).
+            evening = {r[0] for r in conn.execute(
+                "SELECT DISTINCT market_id FROM predictions WHERE model = ? AND taken_at >= ?",
+                (MODEL_VERSION, (now - timedelta(hours=16)).isoformat()))}
+            event_ids = sorted({r[0] for r in conn.execute(
+                f"SELECT DISTINCT event_id FROM markets WHERE market_id IN ({','.join('?' * len(evening))})",
+                sorted(evening))}) if evening else []
+        else:
+            event_ids = [r[0] for r in conn.execute(
+                "SELECT DISTINCT event_id FROM markets WHERE end_date BETWEEN ? AND ? AND ("
+                + " OR ".join("event_slug LIKE ?" for _ in espn.LEAGUES) + ")",
+                (now.isoformat(), CUTOFF, *[f"{lg}-%" for lg in espn.LEAGUES]),
+            )]
+
+    async with PolymarketClient() as gamma:
+        events = [e for e in await gamma.get_events(event_ids)
+                  if e.get("startTime") and e.get("teams") and iso(e["startTime"]) > now + timedelta(minutes=2)
+                  and (not LATE or iso(e["startTime"]) <= iso(CUTOFF))]
+
+    leagues = {e["slug"].split("-")[0] for e in events} & set(espn.LEAGUES)
+    dates = sorted({(now + timedelta(days=d)).strftime("%Y%m%d") for d in (-1, 0, 1)})
+    with httpx.Client(timeout=30) as http:
+        games = {lg: espn.scoreboard(http, lg, dates) for lg in leagues}
+        tables = {lg: espn.standings(http, lg) for lg in leagues & {"nba", "nhl", "nfl"}}
+        ratings = elo.ratings(http) if leagues & espn.NATIONAL_TEAMS else {}
+        found_games = {e["id"]: match(e, games.get(e["slug"].split("-")[0], [])) for e in events}
+        # Pinnacle, only for the games we are about to bet on.
+        pin_log: list[str] = []
+        if DRY:
+            pinnacle.MAX_FOOTBALL_CALLS = 4
+        elif LATE:
+            # api-football gives 100 requests a day (reset 00:00 UTC): keep 75 for the 16:00 UTC evening run.
+            pinnacle.MAX_FOOTBALL_CALLS = 12
+            pinnacle.FOOTBALL_RESERVE = 75 if now.hour < 16 else 5
+        end = iso(CUTOFF)
+        us_pins = pinnacle.us_games(http, leagues, now, end, pin_log)
+        wanted = {f[0]["espn_id"]: f[0] for e in events if (f := found_games[e["id"]])
+                  and e["slug"].split("-")[0] in espn.SOCCER}
+        soccer_pins = pinnacle.soccer_games(http, list(wanted.values()), now, end,
+                                            lambda a, g: align(a, g) is not None, pin_log)
+
+    def pin_for(lg: str, game: dict) -> tuple[dict | None, str | None]:
+        """(Pinnacle odds aligned on the ESPN game, missing players "home-away")."""
+        if lg in espn.SOCCER:
+            if game["espn_id"] not in soccer_pins:
+                return None, None
+            pin, out = soccer_pins[game["espn_id"]]
+            return align(pin, game), f"{out['home']}-{out['away']}"
+        return next((a for p in us_pins.get(lg, []) if (a := align(p, game))), None), None
+
+    priced, unmatched, no_model, total_markets, n_pin = [], [], [], 0, 0
+    game_alert: dict[str, str] = {}
+    for e in events:
+        lg = e["slug"].split("-")[0]
+        total_markets += len(e["markets"])
+        found = found_games[e["id"]]
+        if not found:
+            unmatched.append(e["slug"])
+            continue
+        game, t0_home = found
+        if game["status"] != "STATUS_SCHEDULED":
+            game_alert[str(e["id"])] = f"BLOQUÉ: ESPN {game['status']}"
+        elif abs((iso(game["start"]) - iso(e["startTime"])).total_seconds()) > MAX_START_GAP_H * 3600:
+            game_alert[str(e["id"])] = "BLOQUÉ: horaires ESPN / Polymarket différents"
+        home, away = (e["teams"][0], e["teams"][1]) if t0_home else (e["teams"][1], e["teams"][0])
+        built, sport = build(lg, game, tables, ratings)
+        if not built:
+            no_model.append(e["slug"])
+            continue
+        model, info = built
+        pin, absents = pin_for(lg, game)
+        pin_odds = {k: pin[k] for k in ODDS_FIELDS if pin and pin.get(k) is not None}
+        built_pin = build(lg, {**game, **pin_odds}, tables, ratings)[0] if pin_odds else None
+        n_pin += built_pin is not None
+        for m in e["markets"]:
+            if m.get("closed") or not m.get("acceptingOrders", True) or (LATE and str(m["id"]) not in evening):
+                continue
+            r = predict(m, model, info, sport, home, away)
+            if r and r[0] is not None:
+                rp = predict(m, *built_pin, sport, home, away) if built_pin else None
+                priced.append((e, m, *r, rp[0] if rp else None, absents))
+
+    tokens = [str(t) for _, m, *_ in priced for t in parse_list(m.get("clobTokenIds"))]
+    async with ClobClient() as clob:
+        books = {b["asset_id"]: b for b in await clob.get_books(tokens)}
+
+    taken_at = now.isoformat()
+    v6 = load_v6()
+    rows, new_bets = [], {STRATEGY: 0, V3_STRATEGY: 0, V4_STRATEGY: 0, V5_STRATEGY: 0, V6_STRATEGY: 0, V7_STRATEGY: 0,
+                    V8_STRATEGY: 0}
+
+    def top(tok: str) -> tuple[float | None, float | None]:
+        book = books.get(tok) or {}
+        asks, bids = book.get("asks") or [], book.get("bids") or []
+        return (float(asks[-1]["price"]) if asks else None, float(bids[-1]["price"]) if bids else None)
+
+    def sizes(tok: str) -> tuple[float | None, float | None]:
+        """Contracts waiting at the best bid and at the best ask."""
+        book = books.get(tok) or {}
+        asks, bids = book.get("asks") or [], book.get("bids") or []
+        return (float(bids[-1]["size"]) if bids else None, float(asks[-1]["size"]) if asks else None)
+
+    # Market-level check, then whole game if too many of its markets disagree.
+    market_alert, share = {}, defaultdict(lambda: [0, 0])
+    for e, m, p0, *_ in priced:
+        toks = [str(t) for t in parse_list(m.get("clobTokenIds"))][:2]
+        ask, bid = top(toks[0])
+        game = e["slug"].replace("-more-markets", "").replace("-exact-score", "").replace("-halftime-result", "")
+        if ask is not None and bid is not None and ask - bid <= V3_MAX_SPREAD:
+            share[game][1] += 1
+            if abs(p0 - (ask + bid) / 2) > MAX_DISAGREEMENT:
+                share[game][0] += 1
+                market_alert[str(m["id"])] = f"désaccord > {MAX_DISAGREEMENT:.0%} avec le marché"
+    for e, *_ in priced:
+        game = e["slug"].replace("-more-markets", "").replace("-exact-score", "").replace("-halftime-result", "")
+        bad, n = share[game]
+        if n >= 5 and bad / n >= SUSPECT_SHARE and str(e["id"]) not in game_alert:
+            game_alert[str(e["id"])] = f"match suspect: {bad}/{n} marchés en gros désaccord avec le marché"
+
+    with connect() as conn:
+        columns = {r[1] for r in conn.execute("PRAGMA table_info(predictions)")}
+        for col, kind in (("alert", "TEXT"), ("p_v3", "REAL"), ("p_pin", "REAL"), ("p_v4", "REAL"), ("absents", "TEXT"),
+                          ("bid_size", "REAL"), ("ask_size", "REAL"), ("p_v6", "REAL")):
+            if col not in columns:
+                conn.execute(f"ALTER TABLE predictions ADD COLUMN {col} {kind}")
+        conn.executescript(MAKER_ORDERS)
+        held = {(r[0], r[1]) for r in conn.execute(
+            "SELECT strategy, market_id FROM paper_positions WHERE strategy IN (?, ?, ?, ?, ?, ?)",
+            (STRATEGY, V3_STRATEGY, V4_STRATEGY, V6_STRATEGY, V7_STRATEGY, V8_STRATEGY))}
+        held |= {(r[0], r[1]) for r in conn.execute("SELECT strategy, market_id FROM maker_orders")}
+
+        def post(e, m, idx, tok, other, label, bid, queue):
+            """v5: a resting buy order at the best bid, filled or not decided by scripts.maker_fill."""
+            if not bid or (V5_STRATEGY, str(m["id"])) in held:
+                return
+            held.add((V5_STRATEGY, str(m["id"])))
+            new_bets[V5_STRATEGY] += 1
+            conn.execute(
+                """INSERT INTO maker_orders (strategy, taken_at, token_id, other_token, condition_id, event_id,
+                   market_id, question, outcome, start_time, end_date, price, contracts, queue)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (V5_STRATEGY, taken_at, tok, other, m.get("conditionId"), str(e["id"]), str(m["id"]),
+                 f"{m['question']} -> {label}", "YES" if idx == 0 else "NO", e["startTime"], m.get("endDate"),
+                 bid, STAKE / bid, queue or 0.0),
+            )
+
+        def place(strategy, e, m, idx, tok, label, cost):
+            if not cost or (strategy, str(m["id"])) in held:
+                return 0
+            held.add((strategy, str(m["id"])))
+            new_bets[strategy] += 1
+            conn.execute(
+                """INSERT INTO paper_positions (strategy, group_id, opened_at, event_id,
+                   market_id, question, token_id, outcome, contracts, cost, end_date)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (strategy, uuid.uuid4().hex, taken_at, str(e["id"]), str(m["id"]),
+                 f"{m['question']} -> {label}", tok, "YES" if idx == 0 else "NO", STAKE / cost, STAKE, m.get("endDate")),
+            )
+            return 1
+
+        for e, m, p0, pb0, po0, pp0, absents in priced:
+            toks = [str(t) for t in parse_list(m.get("clobTokenIds"))][:2]
+            labels = [str(x) for x in parse_list(m.get("outcomes"))]
+            rate = fee_rate(m)
+            q0 = v3(p0, m.get("sportsMarketType"), *top(toks[0]))
+            q4 = v3(pp0, m.get("sportsMarketType"), *top(toks[0])) if pp0 is not None else q0
+            q6 = v6(pp0 if pp0 is not None else p0, m.get("sportsMarketType"), *top(toks[0])) if v6 else None
+            alert = game_alert.get(str(e["id"])) or market_alert.get(str(m["id"]))
+            pick, pick_v3, pick_v4 = (0 if p0 >= 0.5 else 1), (0 if q0 >= 0.5 else 1), (0 if q4 >= 0.5 else 1)
+            for idx, tok in enumerate(toks):
+                flip = lambda x: None if x is None else (x if idx == 0 else 1 - x)
+                p, pb, po, pv3, ppin, pv4, pv6 = flip(p0), flip(pb0), flip(po0), flip(q0), flip(pp0), flip(q4), flip(q6)
+                label = labels[idx] if idx < len(labels) else str(idx)
+                ask, bid = top(tok)
+                cost = ask + rate * ask * (1 - ask) if ask else None
+                blocked = (alert or "").startswith("BLOQUÉ")
+                bid_size, ask_size = sizes(tok)
+                cheap = ask is not None and bid is not None and ask - bid <= V7_MAX_SPREAD + 1e-9
+                if LATE:
+                    if q6 is not None and idx == (0 if q6 >= 0.5 else 1) and not blocked and cheap:
+                        place(V8_STRATEGY, e, m, idx, tok, label, cost)
+                    rows.append((taken_at, LATE_MODEL, e["slug"], str(m["id"]), tok, idx, label, m.get("sportsMarketType"),
+                                 m.get("line"), e["startTime"], p, pb, po, ask, bid, cost,
+                                 (p - cost) if cost else None, 0, pv3, alert, ppin, pv4, absents, bid_size, ask_size, pv6))
+                    continue
+                bet = place(STRATEGY, e, m, idx, tok, label, cost) if idx == pick and not blocked else 0
+                if idx == pick_v3 and not blocked:
+                    place(V3_STRATEGY, e, m, idx, tok, label, cost)
+                if q6 is not None and idx == (0 if q6 >= 0.5 else 1) and not blocked:
+                    place(V6_STRATEGY, e, m, idx, tok, label, cost)
+                    if cheap:
+                        place(V7_STRATEGY, e, m, idx, tok, label, cost)
+                if idx == pick_v4 and not blocked:
+                    # v5 = the same picks as v4, only the way of buying differs.
+                    if place(V4_STRATEGY, e, m, idx, tok, label, cost) and len(toks) == 2:
+                        post(e, m, idx, tok, toks[1 - idx], label, bid, bid_size)
+                rows.append((taken_at, MODEL_VERSION, e["slug"], str(m["id"]), tok, idx,
+                             labels[idx] if idx < len(labels) else None, m.get("sportsMarketType"),
+                             m.get("line"), e["startTime"], p, pb, po, ask, bid, cost,
+                             (p - cost) if cost else None, bet, pv3, alert, ppin, pv4, absents, bid_size, ask_size, pv6))
+        conn.executemany(
+            "INSERT OR REPLACE INTO predictions (taken_at, model, event_slug, market_id, token_id, token_index,"
+            " label, market_type, line, start_time, p_model, p_book, p_own, best_ask, best_bid, cost, edge, bet, p_v3, alert,"
+            f" p_pin, p_v4, absents, bid_size, ask_size, p_v6) VALUES ({','.join('?' * 26)})", rows)
+        total_bets = conn.execute("SELECT COUNT(*) FROM paper_positions WHERE strategy = ?", (STRATEGY,)).fetchone()[0]
+        if DRY:
+            conn.rollback()
+            print("DRY RUN: nothing saved")
+        else:
+            conn.commit()
+
+    print(f"{taken_at} | pre-game events {len(events)} ({total_markets} markets)"
+          f" | matched {len(events) - len(unmatched)} | modelled markets {len(priced)}"
+          f" | new picks v2 {new_bets[STRATEGY]} v3 {new_bets[V3_STRATEGY]} v4 {new_bets[V4_STRATEGY]}"
+          f" | v5 orders at our price {new_bets[V5_STRATEGY]} | v6 {new_bets[V6_STRATEGY]} | v7 {new_bets[V7_STRATEGY]}"
+          f" | v8 {new_bets[V8_STRATEGY]}{' (late run, until ' + CUTOFF + ')' if LATE else ''}"
+          f" | total v2 picks {total_bets}")
+    gaps = [abs(r[2] - r[5]) for r in priced if r[5] is not None]
+    print(f"  Pinnacle odds: {n_pin} events, {len(gaps)} markets"
+          + (f", mean |v2 DraftKings - v2 Pinnacle| {sum(gaps) / len(gaps):.3f}, max {max(gaps):.2f}" if gaps else "")
+          + " | " + " | ".join(pin_log))
+    if unmatched:
+        print(f"  unmatched ({len(unmatched)}): {', '.join(unmatched[:12])}")
+    print(f"  pre-bet checks: {len(market_alert)} markets in big disagreement (tagged),"
+          f" {sum(a.startswith('BLOQUÉ') for a in game_alert.values())} events blocked, {len(game_alert)} events flagged")
+    for eid, why in sorted(game_alert.items(), key=lambda kv: kv[1]):
+        slug = next((e["slug"] for e in events if str(e["id"]) == eid), eid)
+        print(f"    {slug}: {why}")
+    if no_model:
+        print(f"  no odds/stats ({len(no_model)}): {', '.join(no_model[:12])}")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
