@@ -14,6 +14,7 @@ Mise : 10 $ par pari, sur tous les marchés de match. Le résultat est donné su
 | **v5** | `sports_v5` | 18 nov. | Mêmes paris que la v4 | Ordre posé au meilleur prix d'achat, sans frais ; compte seulement si de vrais vendeurs l'ont servi | ~100 servis sur ~2 400 | 2 | −106 $ | −3,9 $ |
 | **v6** | `sports_v6` | 18 nov. | Comme la v4, mélange recalé par type de pari sur tous les résultats connus | Au prix affiché | tous | 2 | −3 844 $ | −6,7 $ |
 | **v7** | `sports_v7` | 19 nov. | Même pari que la v6 | Au prix affiché, **seulement si l'écart vente/achat est de 2 cents ou moins** | ~500 (≈ 22 %) | 1 | −140 $ | −2,7 $ |
+| **v8** | `sports_v8` | 20 nov. | Même pari que la v7 | Comme la v7, mais **pris dans les 2 h avant le match** (prise toutes les 2 h, GitHub Actions) | ~500 | 0 | | |
 
 Pour comparer les versions, il faut prendre les mêmes nuits, sinon on compare des nuits différentes :
 

@@ -135,6 +135,12 @@ vainqueur, handicap, total, totaux d'équipe, mi-temps, quart-temps, score exact
 - Idée écartée : ne parier que quand notre probabilité dépasse le prix. Ces paris perdaient −25 % (gagnés une fois sur deux, annoncés à 65-75 %) : quand le modèle contredit le marché, c'est le marché qui a raison. Le prix bouge aussi en moyenne contre nos paris entre 18 h et le match (CLV −1,4 ct).
 - La v7 limite la casse, elle ne vise pas à gagner. Pistes suivantes : parier juste avant le match, suivre les mouvements de Pinnacle.
 
+### v8 : la v7 prise juste avant le match (stratégie `sports_v8`, depuis le 20 novembre)
+- Même règle que la v7 (pari v6, écart de 2 cents ou moins), mais le pari est pris **dans les 2 h 15 avant le match**, avec le carnet Polymarket et les cotes Pinnacle du moment. Une prise toutes les 2 heures (16 h, 18 h, 20 h, 22 h, 0 h, 2 h, 4 h UTC), sur GitHub Actions.
+- Seulement sur les marchés vus par la prise du soir : la v8 et la v7 jouent les mêmes matchs, seule l'heure change.
+- Pourquoi : entre 18 h et le match, le prix bouge contre nous (−1,4 ct en moyenne). Le marché apprend les absents et les compositions ; en pariant plus tard, on les voit aussi.
+- Un pari pris après minuit UTC compte dans la nuit d'avant (`night_of`).
+
 ---
 
 ## 5. Contrôles avant pari
@@ -213,6 +219,9 @@ Les nouveaux sports et les nouvelles compétitions (selon les saisons) apparaiss
 
 ## 9. Installation, scripts, clés API
 
+### GitHub Actions (depuis le 20 novembre, PC éteint)
+Tout tourne sur le dépôt privé `johannsaada/prediction-market`, fichier `.github/workflows/paris.yml` : le matin (7 h 30 UTC), le soir (16 h UTC) et les prises v8. La base vit dans la release `db` (`markets.db.gz`, la précédente dans `markets.prev.db.gz`), les rapports dans `reports.zip`. Les clés : le secret `ENV_FILE` contient tout le `.env` ; après un changement de `.env`, relancer `gh secret set ENV_FILE -R johannsaada/prediction-market < .env` (avec le compte perso). Pour voir les rapports sur le PC : `pull.cmd` (ajouter `db` pour la base). Les tâches Windows `PM-morning` / `PM-evening` sont à désactiver, sinon les quotas d'API sont consommés deux fois.
+
 ```bash
 python -m venv .venv
 .venv/Scripts/python -m pip install -r requirements.txt
@@ -223,10 +232,11 @@ python -m venv .venv
 
 | Commande | Rôle |
 |---|---|
-| `python -m scripts.daily morning\|evening` | Les deux tâches quotidiennes (appelées par `daily.cmd`) |
+| `python -m scripts.daily morning\|evening\|late` | Les tâches quotidiennes (GitHub Actions, ou `daily.cmd`) ; `late` = prise v8 |
 | `python -m scripts.collect_markets` | Marchés actifs avec du volume → `data/markets.db` (~2 min) |
 | `python -m scripts.snapshot_tonight` | Photo des outsiders, pour les marchés qui ferment avant 6 h UTC |
-| `python -m scripts.sports_predict [limite]` | Prévisions, paris v2 + v3 + v4 et ordres v5 pour les matchs avant la limite (par défaut : le lendemain à 6 h UTC) |
+| `python -m scripts.sports_predict [limite]` | Prévisions, paris v2 à v7 et ordres v5 pour les matchs avant la limite (par défaut : le lendemain à 6 h UTC) |
+| `python -m scripts.sports_predict --late [limite]` | Prise v8 : matchs de la prise du soir qui commencent avant la limite (par défaut : dans 2 h 15) |
 | `python -m scripts.fit_v6 [nuit]` | Recale les poids v6, les juge sur les nuits à partir de `nuit` (par défaut les 2 dernières), écrit `data/v6_weights.json` |
 | `python -m scripts.maker_fill` | Ordres v5 : servis ou pas, d'après les vraies ventes. À lancer avant `sports_report` |
 | `python -m scripts.sports_report` | Règle les paris et écrit le rapport sport (~10 min, il y a beaucoup de marchés) |
@@ -255,8 +265,8 @@ api_football=...    # api-football.com, gratuit : 100 requêtes par jour (cotes 
 ```
 
 Consommation par soir :
-- the-odds-api : 3 crédits par ligue US jouée (environ 15 par soir, environ 450 par mois). Le reste de crédits est écrit dans `data/daily.log`.
-- api-football : 2 requêtes pour les matchs, 2 pour les blessés, 1 par match de foot pour les cotes. Plafond de 70 par lancement (le quota de 100 repart à minuit UTC).
+- the-odds-api : 3 crédits par ligue US jouée (environ 15 par soir), plus 3 par ligue et par prise v8 (environ 40 à 80 par jour en tout). Le reste de crédits est écrit dans `data/daily.log`.
+- api-football : 2 requêtes pour les matchs, 2 pour les blessés, 1 par match de foot pour les cotes. Plafond de 70 par lancement (le quota de 100 repart à minuit UTC). Une prise v8 fait 12 requêtes au plus et en garde 75 pour la prise du soir.
 - Tester sans enregistrer de paris : `python -m scripts.sports_predict --dry` (consomme quand même environ 15 crédits et 4 requêtes).
 
 Polymarket, ESPN et eloratings.net n'ont pas besoin de clé.
