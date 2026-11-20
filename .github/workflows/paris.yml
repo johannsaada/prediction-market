@@ -1,0 +1,78 @@
+# Paper betting runs, PC off. The database lives between runs as an asset of the release "db"
+# (markets.db.gz, the one before the last run in markets.prev.db.gz), the HTML / Excel / text reports in reports.zip.
+# API keys: the secret ENV_FILE holds the whole .env file (gh secret set ENV_FILE < .env).
+name: paris
+
+on:
+  schedule:
+    - cron: "30 7 * * *"                  # morning, 09:30 Israel: settle last night, reports
+    - cron: "0 16 * * *"                  # evening, 18:00 Israel: picks v2-v7, first v8 run
+    - cron: "10 18,20,22,0,2,4 * * *"     # v8: games starting within 2h15
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [late, evening, morning]
+        default: late
+
+concurrency:
+  group: db           # one run at a time: they all write the same database
+  cancel-in-progress: false
+
+permissions:
+  contents: write     # upload the release assets
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Mode
+        run: |
+          case "${{ github.event.schedule }}" in
+            "30 7 * * *") mode=morning ;;
+            "0 16 * * *") mode=evening ;;
+            "") mode="${{ inputs.mode }}" ;;
+            *) mode=late ;;
+          esac
+          echo "MODE=$mode" >> "$GITHUB_ENV"
+          echo "mode: $mode"
+
+      - name: Download the database
+        id: db
+        run: |
+          gh release download db -p markets.db.gz -p reports.zip -D dl
+          unzip -oq dl/reports.zip -d data
+          gunzip -c dl/markets.db.gz > data/markets.db
+          test "$(stat -c %s data/markets.db)" -gt 50000000
+
+      - name: API keys
+        run: printf '%s\n' "$ENV_FILE" > .env
+        env:
+          ENV_FILE: ${{ secrets.ENV_FILE }}
+
+      - name: Run
+        run: python -m scripts.daily "$MODE" 2>&1 | tee -a data/daily.log
+
+      - name: Upload the database and the reports
+        if: always() && steps.db.outcome == 'success'
+        run: |
+          rm -f .env
+          python -c "import sqlite3; c = sqlite3.connect('data/markets.db'); assert c.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'"
+          gzip -c data/markets.db > markets.db.gz
+          cp dl/markets.db.gz markets.prev.db.gz
+          (cd data && zip -qr ../reports.zip . -x markets.db v6_weights.json)
+          gh release upload db markets.prev.db.gz --clobber
+          gh release upload db markets.db.gz reports.zip --clobber
