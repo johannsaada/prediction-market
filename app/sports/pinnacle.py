@@ -31,6 +31,7 @@ PINNACLE_ID = 4  # api-football bookmaker id
 ODDS_SPORTS = {"nba": "basketball_nba", "cbb": "basketball_ncaab", "cwbb": "basketball_wncaab",
                "cfb": "americanfootball_ncaaf", "nfl": "americanfootball_nfl", "nhl": "icehockey_nhl"}
 MIN_CREDITS = 10          # keep a few the-odds-api credits for manual checks
+ODDS_RESERVE = 0          # credits per key kept for later runs (the evening runs of v4 / v6)
 MAX_FOOTBALL_CALLS = 70   # out of 100 a day (resets at 00:00 UTC), leaves room for a test run
 FOOTBALL_RESERVE = 0      # requests of the day kept for a later run
 
@@ -58,7 +59,7 @@ def us_games(client: httpx.Client, leagues: set[str], start: datetime, end: date
     left = {k: None for k in keys}  # credits left, learnt from the response headers
     out = {}
     for lg in sorted(leagues & set(ODDS_SPORTS)):
-        usable = [k for k in keys if left[k] is None or left[k] >= MIN_CREDITS + 3]
+        usable = [k for k in keys if left[k] is None or left[k] >= MIN_CREDITS + ODDS_RESERVE + 3]
         if not usable:
             log.append(f"the-odds-api: no credits left, {lg} skipped")
             continue

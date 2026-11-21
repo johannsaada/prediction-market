@@ -1,13 +1,15 @@
 # Paper betting runs, PC off. The database lives between runs as an asset of the release "db"
 # (markets.db.gz, the one before the last run in markets.prev.db.gz), the HTML / Excel / text reports in reports.zip.
 # API keys: the secret ENV_FILE holds the whole .env file (gh secret set ENV_FILE < .env).
+# GitHub starts scheduled runs late (6-8 hours on 20-21 Nov) or skips them: cron-job.org starts the
+# runs on time through workflow_dispatch; the schedule below is only a fallback until then.
 name: paris
 
 on:
   schedule:
     - cron: "30 7 * * *"                  # morning, 09:30 Israel: settle last night, reports
     - cron: "0 16 * * *"                  # evening, 18:00 Israel: picks v2-v7, first v8 run
-    - cron: "10 18,20,22,0,2,4 * * *"     # v8: games starting within 2h15
+    - cron: "5 0-15,17-23 * * *"          # v8, every hour: games starting within 75 minutes
   workflow_dispatch:
     inputs:
       mode:

@@ -40,14 +40,16 @@ spread costs us, and the v3 picks on books of 2c or less lost -3.2% (nights
 13-18) instead of -6.0%. Betting only where the model sees an edge was worse
 (-25%): when it disagrees with the market, the market is right.
 
-Model v8 (strategy "sports_v8", run with --late every 2 hours, from GitHub
-Actions) is the v7 rule taken late: on the markets of the evening run whose
-game starts within LATE_WINDOW, with fresh Polymarket books and Pinnacle odds.
-Chosen on 20 Nov: after our 18h picks the price moved against us (-1.4c):
-the market learns things (missing players, line-ups) that we only see if we
-bet closer to kick-off. Only the markets the evening run priced are bet, so
-that v8 and v7 are compared on the same games. A late run writes its
-predictions with model LATE_MODEL and bets nothing for v2-v7.
+Model v8 (strategy "sports_v8", run with --late every hour, from GitHub
+Actions) is the v7 rule taken late: every game that starts within LATE_WINDOW,
+at any hour, with fresh Polymarket books and Pinnacle odds. Chosen on 20 Nov:
+after our 18h picks the price moved against us (-1.4c): the market learns
+things (missing players, line-ups) that we only see if we bet closer to
+kick-off. Redefined on 21 Nov (V8_SINCE): first taken every 2 hours on the
+markets of the evening run only, which left out the games played during the
+day (soccer, soon tennis); those first bets are kept as "sports_v8_old".
+A late run finds its games straight from Gamma (no market collection), writes
+its predictions with model LATE_MODEL and bets nothing for v2-v7.
 
 Pre-bet checks, reason stored in predictions.alert:
 - no bet: the ESPN game is not "scheduled" (postponed, cancelled) or the
@@ -92,7 +94,8 @@ V6_WEIGHTS = Path("data/v6_weights.json")
 V7_STRATEGY = "sports_v7"
 V7_MAX_SPREAD = 0.02
 V8_STRATEGY = "sports_v8"
-LATE_WINDOW = timedelta(hours=2, minutes=15)  # runs every 2 hours, with some overlap
+LATE_WINDOW = timedelta(minutes=75)  # runs every hour, with some overlap
+V8_SINCE = "2026-11-21T18:15:00"     # v8 bets before this are the first definition, renamed sports_v8_old
 LATE_MODEL = "v8-late"
 MAKER_ORDERS = """
 CREATE TABLE IF NOT EXISTS maker_orders (
@@ -438,13 +441,9 @@ async def main() -> None:
     with connect() as conn:
         conn.executescript(PREDICTIONS)
         if LATE:
-            # The markets of the last evening run (taken at 16:00 UTC, so less than 16 hours ago).
-            evening = {r[0] for r in conn.execute(
-                "SELECT DISTINCT market_id FROM predictions WHERE model = ? AND taken_at >= ?",
-                (MODEL_VERSION, (now - timedelta(hours=16)).isoformat()))}
-            event_ids = sorted({r[0] for r in conn.execute(
-                f"SELECT DISTINCT event_id FROM markets WHERE market_id IN ({','.join('?' * len(evening))})",
-                sorted(evening))}) if evening else []
+            conn.execute("UPDATE paper_positions SET strategy = 'sports_v8_old' WHERE strategy = ? AND opened_at < ?",
+                         (V8_STRATEGY, V8_SINCE))
+            conn.commit()
         else:
             event_ids = [r[0] for r in conn.execute(
                 "SELECT DISTINCT event_id FROM markets WHERE end_date BETWEEN ? AND ? AND ("
@@ -453,6 +452,9 @@ async def main() -> None:
             )]
 
     async with PolymarketClient() as gamma:
+        if LATE:
+            found = await gamma.get_events_ending((now + timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ"), CUTOFF)
+            event_ids = [str(e["id"]) for e in found if e.get("slug", "").split("-")[0] in espn.LEAGUES]
         events = [e for e in await gamma.get_events(event_ids)
                   if e.get("startTime") and e.get("teams") and iso(e["startTime"]) > now + timedelta(minutes=2)
                   and (not LATE or iso(e["startTime"]) <= iso(CUTOFF))]
@@ -472,6 +474,11 @@ async def main() -> None:
             # api-football gives 100 requests a day (reset 00:00 UTC): keep 75 for the 16:00 UTC evening run.
             pinnacle.MAX_FOOTBALL_CALLS = 12
             pinnacle.FOOTBALL_RESERVE = 75 if now.hour < 16 else 5
+            # the-odds-api: about 15 credits per evening run, shared by the keys, kept until the end of the month
+            # (free credits come back each month).
+            days_left = ((now.replace(day=28) + timedelta(days=4)).replace(day=1) - now).days + 1
+            n_keys = max(1, sum(k.startswith("the_odds_api") for k in pinnacle.env()))
+            pinnacle.ODDS_RESERVE = math.ceil(15 * days_left / n_keys)
         end = iso(CUTOFF)
         us_pins = pinnacle.us_games(http, leagues, now, end, pin_log)
         wanted = {f[0]["espn_id"]: f[0] for e in events if (f := found_games[e["id"]])
@@ -513,7 +520,7 @@ async def main() -> None:
         built_pin = build(lg, {**game, **pin_odds}, tables, ratings)[0] if pin_odds else None
         n_pin += built_pin is not None
         for m in e["markets"]:
-            if m.get("closed") or not m.get("acceptingOrders", True) or (LATE and str(m["id"]) not in evening):
+            if m.get("closed") or not m.get("acceptingOrders", True):
                 continue
             r = predict(m, model, info, sport, home, away)
             if r and r[0] is not None:

@@ -25,8 +25,34 @@ LEAGUES = {
     "mex2": "soccer/mex.2",
     "ven1": "soccer/ven.1",
     "gtm": "soccer/gua.1",
+    # Added on 21 Nov: the big leagues (ESPN has DraftKings odds for most of their games).
+    "epl": "soccer/eng.1",
+    "elc": "soccer/eng.2",
+    "el1": "soccer/eng.3",
+    "lal": "soccer/esp.1",
+    "es2": "soccer/esp.2",
+    "sea": "soccer/ita.1",
+    "itsb": "soccer/ita.2",
+    "bun": "soccer/ger.1",
+    "bl2": "soccer/ger.2",
+    "fl1": "soccer/fra.1",
+    "fr2": "soccer/fra.2",
+    "ere": "soccer/ned.1",
+    "tur": "soccer/tur.1",
+    "scop": "soccer/sco.1",
+    "bel": "soccer/bel.1",
+    "ucl": "soccer/uefa.champions",
+    "uel": "soccer/uefa.europa",
+    "mex": "soccer/mex.1",
+    "mls": "soccer/usa.1",
+    "bra": "soccer/bra.1",
+    "arg": "soccer/arg.1",
+    "col": "soccer/col.1",
+    "chi1": "soccer/chi.1",
+    "jap": "soccer/jpn.1",
 }
-SOCCER = {"unl", "afcq", "fif", "conl", "uwcl", "bra2", "col1", "uru1", "mex2", "ven1", "gtm"}
+SOCCER = {"unl", "afcq", "fif", "conl", "uwcl", "bra2", "col1", "uru1", "mex2", "ven1", "gtm",
+          "epl", "elc", "el1", "lal", "es2", "sea", "itsb", "bun", "bl2", "fl1", "fr2", "ere", "tur", "scop", "bel", "ucl", "uel", "mex", "mls", "bra", "arg", "col", "chi1", "jap"}
 NATIONAL_TEAMS = {"unl", "afcq", "fif", "conl"}  # World Football Elo only rates countries
 
 

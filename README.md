@@ -135,11 +135,14 @@ vainqueur, handicap, total, totaux d'équipe, mi-temps, quart-temps, score exact
 - Idée écartée : ne parier que quand notre probabilité dépasse le prix. Ces paris perdaient −25 % (gagnés une fois sur deux, annoncés à 65-75 %) : quand le modèle contredit le marché, c'est le marché qui a raison. Le prix bouge aussi en moyenne contre nos paris entre 18 h et le match (CLV −1,4 ct).
 - La v7 limite la casse, elle ne vise pas à gagner. Pistes suivantes : parier juste avant le match, suivre les mouvements de Pinnacle.
 
-### v8 : la v7 prise juste avant le match (stratégie `sports_v8`, depuis le 20 novembre)
-- Même règle que la v7 (pari v6, écart de 2 cents ou moins), mais le pari est pris **dans les 2 h 15 avant le match**, avec le carnet Polymarket et les cotes Pinnacle du moment. Une prise toutes les 2 heures (16 h, 18 h, 20 h, 22 h, 0 h, 2 h, 4 h UTC), sur GitHub Actions.
-- Seulement sur les marchés vus par la prise du soir : la v8 et la v7 jouent les mêmes matchs, seule l'heure change.
+### v8 : la v7 prise juste avant le match (stratégie `sports_v8`, depuis le 21 novembre au soir)
+- Même règle que la v7 (pari v6, écart de 2 cents ou moins), mais le pari est pris **dans les 75 minutes avant le match**, avec le carnet Polymarket et les cotes Pinnacle du moment. Une prise toutes les heures, jour et nuit : elle joue aussi les matchs de la journée (foot européen), que la prise de 18 h ne voit pas.
+- Première définition (20-21 novembre) : toutes les 2 heures, seulement sur les marchés de la prise du soir. Ses paris sont gardés sous `sports_v8_old`, hors des rapports.
+- Cotes Pinnacle au mieux : une prise v8 garde assez de crédits the-odds-api pour les prises du soir jusqu'à la fin du mois, et 75 requêtes api-football pour la prise du soir. Sans Pinnacle, la v8 utilise les cotes DraftKings d'ESPN.
 - Pourquoi : entre 18 h et le match, le prix bouge contre nous (−1,4 ct en moyenne). Le marché apprend les absents et les compositions ; en pariant plus tard, on les voit aussi.
 - Un pari pris après minuit UTC compte dans la nuit d'avant (`night_of`).
+
+**Nouvelles ligues (21 novembre au soir, toutes les versions) :** grands championnats de foot (Angleterre, Espagne, Italie, Allemagne, France, Pays-Bas, Turquie, Écosse, Belgique, Ligue des champions, Ligue Europa, MLS, Mexique, Brésil, Argentine, Colombie, Chili, Japon), dans `app/sports/espn.py`. Les nuits d'avant ne les contiennent pas. Rugby et tennis : pas encore de modèle.
 
 ---
 
@@ -236,7 +239,7 @@ python -m venv .venv
 | `python -m scripts.collect_markets` | Marchés actifs avec du volume → `data/markets.db` (~2 min) |
 | `python -m scripts.snapshot_tonight` | Photo des outsiders, pour les marchés qui ferment avant 6 h UTC |
 | `python -m scripts.sports_predict [limite]` | Prévisions, paris v2 à v7 et ordres v5 pour les matchs avant la limite (par défaut : le lendemain à 6 h UTC) |
-| `python -m scripts.sports_predict --late [limite]` | Prise v8 : matchs de la prise du soir qui commencent avant la limite (par défaut : dans 2 h 15) |
+| `python -m scripts.sports_predict --late [limite]` | Prise v8 : tous les matchs qui commencent avant la limite (par défaut : dans 75 minutes) |
 | `python -m scripts.fit_v6 [nuit]` | Recale les poids v6, les juge sur les nuits à partir de `nuit` (par défaut les 2 dernières), écrit `data/v6_weights.json` |
 | `python -m scripts.maker_fill` | Ordres v5 : servis ou pas, d'après les vraies ventes. À lancer avant `sports_report` |
 | `python -m scripts.sports_report` | Règle les paris et écrit le rapport sport (~10 min, il y a beaucoup de marchés) |

@@ -72,6 +72,23 @@ class PolymarketClient:
             results.extend(response.json())
         return results
 
+    async def get_events_ending(self, start: str, end: str) -> list[dict[str, Any]]:
+        """Open events whose end date is between start and end (ISO, UTC).
+
+        For a sports game the end date is the kick-off: this finds the games of
+        the next hours in a few calls, without collecting every market first.
+        """
+        events: list[dict[str, Any]] = []
+        while True:
+            response = await self.client.get("/events", params={
+                "closed": "false", "end_date_min": start, "end_date_max": end,
+                "limit": 100, "offset": len(events)})
+            response.raise_for_status()
+            page = response.json()
+            events.extend(page)
+            if len(page) < 100:
+                return events
+
     async def get_events(self, event_ids: list[str]) -> list[dict[str, Any]]:
         """Full events, including every outcome market (even never traded)."""
         return await self._get_by_ids("/events", event_ids, [])

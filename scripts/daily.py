@@ -8,7 +8,7 @@ Usage: python -m scripts.daily morning|evening|late
   evening (16:00 UTC): refresh markets, record the outsider snapshot, take
                        tonight's v2-v7 sports picks and v5 resting orders, the first v8 late run,
                        rebuild the HTML.
-  late (every 2 hours, 18:10-04:10 UTC): v8 picks on the games starting within 2h15.
+  late (every hour): v8 picks on the games starting within 75 minutes.
 """
 
 import subprocess
