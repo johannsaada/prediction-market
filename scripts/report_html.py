@@ -1,7 +1,7 @@
 """Readable HTML page of the sports picks: data/pronostics.html.
 
 One card per game (Israel time), main bets first (winner, spread, total),
-other bets folded. Filters: night, model (v2 / v3 / v4 / v5 / v6 / v7 / v8), competition, bet type,
+other bets folded. Filters: night, model (v2 / v3 / v4 / v5 / v6 / v7 / v8 / v9), competition, bet type,
 search, edge only.
 Run again after sports_report to show results.
 """
@@ -67,13 +67,14 @@ v4 : comme la v3, mais avec les cotes Pinnacle (plus précises) à la place de D
 v5 : mêmes paris que la v4, mais achetés avec un ordre posé à notre prix (le meilleur prix d'achat du carnet) au lieu du prix affiché ; seuls les ordres réellement servis par de vraies ventes avant le match comptent.
 v6 : comme la v4, mais le mélange cotes / prix Polymarket est recalé pour chaque type de pari sur tous les résultats déjà connus.
 v7 : les mêmes paris que la v6, mais seulement quand l'écart entre prix de vente et prix d'achat est de 2 cents ou moins (paris pas chers) ; les autres marchés sont sautés.
-v8 : la règle de la v7, mais le pari est pris dans les 2 heures avant le match (prises toutes les 2 heures) au lieu de 18h.
+v8 : la règle de la v7, mais le pari est pris dans les 75 minutes avant le match (une prise toutes les heures) au lieu de 18h.
+v9 : seulement les matchs où le modèle et Polymarket sont d'accord sur le vainqueur ; on parie les autres marchés (handicap, total, score exact…) quand le carnet est pas cher et que le modèle voit 0 à 6 cents d'avance.
 Prix = coût d'un contrat Polymarket qui rapporte 1 $. Avantage = proba − prix : vert si ≥ 3 cts.
 « Pas de vendeur réel » = prix affiché bien au-dessus de notre proba : carnet vide, exclu du gain/perte.
 « Annulé » = match remboursé 50/50, exclu aussi.</p>
 <div class="bar">
   <select id="night"></select>
-  <select id="model"><option value="sports_all">Modèle v2</option><option value="sports_v3">Modèle v3</option><option value="sports_v4">Modèle v4</option><option value="sports_v5">Modèle v5</option><option value="sports_v6">Modèle v6</option><option value="sports_v7">Modèle v7</option><option value="sports_v8">Modèle v8</option></select>
+  <select id="model"><option value="sports_all">Modèle v2</option><option value="sports_v3">Modèle v3</option><option value="sports_v4">Modèle v4</option><option value="sports_v5">Modèle v5</option><option value="sports_v6">Modèle v6</option><option value="sports_v7">Modèle v7</option><option value="sports_v8">Modèle v8</option><option value="sports_v9">Modèle v9</option></select>
   <select id="comp"><option value="">Toutes les compétitions</option></select>
   <select id="type"><option value="main">Vainqueur, handicap, total</option><option value="">Tous les types de paris</option></select>
   <input type="search" id="q" placeholder="Rechercher une équipe…">
@@ -146,7 +147,7 @@ render();
 
 
 async def build() -> None:
-    rows = await load_rows(("sports_all", "sports_v3", "sports_v4", "sports_v5", "sports_v6", "sports_v7", "sports_v8"))
+    rows = await load_rows(("sports_all", "sports_v3", "sports_v4", "sports_v5", "sports_v6", "sports_v7", "sports_v8", "sports_v9"))
     data = []
     for r in rows:
         start = datetime.fromisoformat(r["start_time"].replace("Z", "+00:00")) + ISRAEL

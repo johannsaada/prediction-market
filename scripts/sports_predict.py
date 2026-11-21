@@ -51,6 +51,15 @@ day (soccer, soon tennis); those first bets are kept as "sports_v8_old".
 A late run finds its games straight from Gamma (no market collection), writes
 its predictions with model LATE_MODEL and bets nothing for v2-v7.
 
+Model v9 (strategy "sports_v9", evening run, bought at the ask) looks for
+Polymarket contradicting itself. In a game where v2 and the Polymarket mid
+agree on the winner (every moneyline market within V9_AGREE), the side
+markets (spreads, totals, exact score...) are read off the same main line;
+v9 bets the side where v2 - ask is between 0 and V9_MAX_EDGE, on books of
+V7_MAX_SPREAD or less. Chosen on 21 Nov on nights 12-20: +7.8% on 2129 bets,
+95% interval -6% to +22% (thresholds picked on those nights, so too good);
+the same bets without the agreement on the winner: 0%.
+
 Pre-bet checks, reason stored in predictions.alert:
 - no bet: the ESPN game is not "scheduled" (postponed, cancelled) or the
   kick-off times disagree;
@@ -97,6 +106,9 @@ V8_STRATEGY = "sports_v8"
 LATE_WINDOW = timedelta(minutes=75)  # runs every hour, with some overlap
 V8_SINCE = "2026-11-21T18:15:00"     # v8 bets before this are the first definition, renamed sports_v8_old
 LATE_MODEL = "v8-late"
+V9_STRATEGY = "sports_v9"
+V9_AGREE = 0.02     # v2 vs Polymarket mid, on every moneyline market of the game
+V9_MAX_EDGE = 0.06
 MAKER_ORDERS = """
 CREATE TABLE IF NOT EXISTS maker_orders (
     strategy TEXT NOT NULL, taken_at TEXT NOT NULL, token_id TEXT NOT NULL, other_token TEXT,
@@ -534,7 +546,7 @@ async def main() -> None:
     taken_at = now.isoformat()
     v6 = load_v6()
     rows, new_bets = [], {STRATEGY: 0, V3_STRATEGY: 0, V4_STRATEGY: 0, V5_STRATEGY: 0, V6_STRATEGY: 0, V7_STRATEGY: 0,
-                    V8_STRATEGY: 0}
+                    V8_STRATEGY: 0, V9_STRATEGY: 0}
 
     def top(tok: str) -> tuple[float | None, float | None]:
         book = books.get(tok) or {}
@@ -558,6 +570,13 @@ async def main() -> None:
             if abs(p0 - (ask + bid) / 2) > MAX_DISAGREEMENT:
                 share[game][0] += 1
                 market_alert[str(m["id"])] = f"désaccord > {MAX_DISAGREEMENT:.0%} avec le marché"
+    # v9: games where v2 and the Polymarket mid agree on the winner.
+    agree = defaultdict(lambda: True)
+    for e, m, p0, *_ in priced:
+        if m.get("sportsMarketType") == "moneyline":
+            game = e["slug"].replace("-more-markets", "").replace("-exact-score", "").replace("-halftime-result", "")
+            ask, bid = top([str(t) for t in parse_list(m.get("clobTokenIds"))][0])
+            agree[game] &= ask is not None and bid is not None and abs(p0 - (ask + bid) / 2) <= V9_AGREE
     for e, *_ in priced:
         game = e["slug"].replace("-more-markets", "").replace("-exact-score", "").replace("-halftime-result", "")
         bad, n = share[game]
@@ -572,8 +591,8 @@ async def main() -> None:
                 conn.execute(f"ALTER TABLE predictions ADD COLUMN {col} {kind}")
         conn.executescript(MAKER_ORDERS)
         held = {(r[0], r[1]) for r in conn.execute(
-            "SELECT strategy, market_id FROM paper_positions WHERE strategy IN (?, ?, ?, ?, ?, ?)",
-            (STRATEGY, V3_STRATEGY, V4_STRATEGY, V6_STRATEGY, V7_STRATEGY, V8_STRATEGY))}
+            "SELECT strategy, market_id FROM paper_positions WHERE strategy IN (?, ?, ?, ?, ?, ?, ?)",
+            (STRATEGY, V3_STRATEGY, V4_STRATEGY, V6_STRATEGY, V7_STRATEGY, V8_STRATEGY, V9_STRATEGY))}
         held |= {(r[0], r[1]) for r in conn.execute("SELECT strategy, market_id FROM maker_orders")}
 
         def post(e, m, idx, tok, other, label, bid, queue):
@@ -631,6 +650,10 @@ async def main() -> None:
                                  (p - cost) if cost else None, 0, pv3, alert, ppin, pv4, absents, bid_size, ask_size, pv6))
                     continue
                 bet = place(STRATEGY, e, m, idx, tok, label, cost) if idx == pick and not blocked else 0
+                game = e["slug"].replace("-more-markets", "").replace("-exact-score", "").replace("-halftime-result", "")
+                if (m.get("sportsMarketType") != "moneyline" and agree.get(game) and cheap and not blocked
+                        and 0 <= p - ask < V9_MAX_EDGE):
+                    place(V9_STRATEGY, e, m, idx, tok, label, cost)
                 if idx == pick_v3 and not blocked:
                     place(V3_STRATEGY, e, m, idx, tok, label, cost)
                 if q6 is not None and idx == (0 if q6 >= 0.5 else 1) and not blocked:
@@ -660,7 +683,7 @@ async def main() -> None:
           f" | matched {len(events) - len(unmatched)} | modelled markets {len(priced)}"
           f" | new picks v2 {new_bets[STRATEGY]} v3 {new_bets[V3_STRATEGY]} v4 {new_bets[V4_STRATEGY]}"
           f" | v5 orders at our price {new_bets[V5_STRATEGY]} | v6 {new_bets[V6_STRATEGY]} | v7 {new_bets[V7_STRATEGY]}"
-          f" | v8 {new_bets[V8_STRATEGY]}{' (late run, until ' + CUTOFF + ')' if LATE else ''}"
+          f" | v8 {new_bets[V8_STRATEGY]} | v9 {new_bets[V9_STRATEGY]}{' (late run, until ' + CUTOFF + ')' if LATE else ''}"
           f" | total v2 picks {total_bets}")
     gaps = [abs(r[2] - r[5]) for r in priced if r[5] is not None]
     print(f"  Pinnacle odds: {n_pin} events, {len(gaps)} markets"

@@ -135,7 +135,7 @@ def describe(r: dict) -> tuple[str, str]:
 async def load_rows(strategies: tuple[str, ...] = ("sports_all",)) -> list[dict]:
     """Every pick of these strategies with its prediction, match title and French wording.
 
-    p_model is the probability of the model that made the pick (v3 for sports_v3, v4 for sports_v4 and sports_v5, v6 for sports_v6, sports_v7 and sports_v8).
+    p_model is the probability of the model that made the pick (v3 for sports_v3, v4 for sports_v4 and sports_v5, v6 for sports_v6, sports_v7 and sports_v8, v2 for sports_all and sports_v9).
     """
     with connect() as conn:
         rows = [dict(r) for r in conn.execute(

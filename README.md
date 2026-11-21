@@ -142,6 +142,12 @@ vainqueur, handicap, total, totaux d'équipe, mi-temps, quart-temps, score exact
 - Pourquoi : entre 18 h et le match, le prix bouge contre nous (−1,4 ct en moyenne). Le marché apprend les absents et les compositions ; en pariant plus tard, on les voit aussi.
 - Un pari pris après minuit UTC compte dans la nuit d'avant (`night_of`).
 
+### v9 : Polymarket qui se contredit (stratégie `sports_v9`, depuis le 22 novembre)
+- Chaque soir à 18 h, match par match. **1.** Le modèle (v2) et Polymarket doivent être d'accord sur le vainqueur, à 2 cents près (`V9_AGREE`), sinon tout le match est sauté. **2.** On regarde les autres paris du match (handicap, total, score exact…). **3.** On parie si le carnet est pas cher (écart de 2 cents ou moins) et si le modèle voit 0 à 6 cents d'avance (`V9_MAX_EDGE`).
+- Exemple : le contrat « Lakers gagnent par plus de 5 points » coûte 60 cents (le marché dit 60 chances sur 100), le modèle dit 63 : 3 cents d'avance.
+- L'idée : d'accord sur le vainqueur, mais le handicap du même match mal prix, c'est Polymarket qui se contredit.
+- Test sur les nuits du 12 au 20 : 2 129 paris (environ 1 sur 14), +1 657 $ (+7,8 %), mais la fourchette à 95 % va de −6 % à +22 % et les seuils ont été choisis sur ces mêmes nuits. Les mêmes paris sans l'accord sur le vainqueur : 0 %. Seules les nuits à venir diront si c'est vrai.
+
 **Nouvelles ligues (21 novembre au soir, toutes les versions) :** grands championnats de foot (Angleterre, Espagne, Italie, Allemagne, France, Pays-Bas, Turquie, Écosse, Belgique, Ligue des champions, Ligue Europa, MLS, Mexique, Brésil, Argentine, Colombie, Chili, Japon), dans `app/sports/espn.py`. Les nuits d'avant ne les contiennent pas. Rugby et tennis : pas encore de modèle.
 
 ---
