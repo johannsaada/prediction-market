@@ -50,7 +50,7 @@ class _Client:
 def test_football_stops_at_the_daily_reserve(monkeypatch):
     from app.sports import pinnacle
     monkeypatch.setattr(pinnacle, "FOOTBALL_RESERVE", 75)
-    monkeypatch.setenv("api_football", "test")
+    monkeypatch.setattr(pinnacle, "env", lambda: {"api_football": "test"})
     client = _Client(left=77)
     api = pinnacle.Football(client, [])
     assert [api.get("odds") for _ in range(4)] == [[1], [1], [], []]
