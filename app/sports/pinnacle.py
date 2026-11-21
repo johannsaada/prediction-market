@@ -6,9 +6,10 @@
   "the_odds_api" (the_odds_api, the_odds_api_2...), the one with the most
   credits left is used first.
 - api-football.com: soccer. One call per date for the fixtures, one per
-  game for the odds, one per date for injuries. Free plan: 100 requests a day.
-  A run stops at MAX_FOOTBALL_CALLS, or when the requests left for the day
-  (response header) fall to FOOTBALL_RESERVE.
+  game for the odds, one per date for injuries. Free plan: 100 requests a day
+  per key. Keys: every name starting with "api_football", used one after the
+  other. A run stops at MAX_FOOTBALL_CALLS; a key is left when the requests
+  left for the day (response header) fall to FOOTBALL_RESERVE.
 Keys also come from the environment (GitHub Actions), which wins over .env.
 
 Games come back in the ESPN game format (American odds), so that the same
@@ -99,10 +100,14 @@ def _odds_api_game(e: dict) -> dict | None:
 class Football:
     def __init__(self, client: httpx.Client, log: list[str]):
         self.client, self.log, self.calls, self.left = client, log, 0, None
-        self.key = env().get("api_football")
+        self.keys = [v for k, v in sorted(env().items()) if k.startswith("api_football") and v]
+        self.key = self.keys[0] if self.keys else None
 
     def get(self, path: str, **params) -> list:
-        if not self.key or self.calls >= MAX_FOOTBALL_CALLS or (self.left is not None and self.left <= FOOTBALL_RESERVE):
+        while self.key and self.left is not None and self.left <= FOOTBALL_RESERVE:
+            nxt = self.keys.index(self.key) + 1
+            self.key, self.left = (self.keys[nxt] if nxt < len(self.keys) else None), None
+        if not self.key or self.calls >= MAX_FOOTBALL_CALLS:
             return []
         self.calls += 1
         r = self.client.get(f"{FOOTBALL_API}/{path}", params=params, headers={"x-apisports-key": self.key})

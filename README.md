@@ -265,6 +265,7 @@ python -m venv .venv
 the_odds_api=...    # the-odds-api.com, gratuit : 500 crédits par mois (Pinnacle et autres bookmakers)
 the_odds_api_2=...  # facultatif : deuxième clé, utilisée quand elle a plus de crédits que la première
 api_football=...    # api-football.com, gratuit : 100 requêtes par jour (cotes Pinnacle foot, blessés)
+api_football_2=...  # facultatif : d'autres clés api-football (noms commençant par api_football), utilisées l'une après l'autre
 ```
 
 Consommation par soir :

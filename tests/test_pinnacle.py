@@ -67,3 +67,13 @@ def test_night_of_late_bets():
     from scripts.export_predictions import night_of
     assert night_of("2026-11-20T16:01:23.5+00:00") == "2026-11-20"
     assert night_of("2026-11-21T04:10:00+00:00") == "2026-11-20"
+
+
+def test_football_moves_to_the_next_key(monkeypatch):
+    from app.sports import pinnacle
+    monkeypatch.setattr(pinnacle, "FOOTBALL_RESERVE", 75)
+    monkeypatch.setattr(pinnacle, "env", lambda: {"api_football": "a", "api_football_2": "b"})
+    client = _Client(left=77)
+    api = pinnacle.Football(client, [])
+    assert [api.get("odds") for _ in range(3)] == [[1], [1], [1]]
+    assert api.key == "b"
