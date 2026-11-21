@@ -223,7 +223,7 @@ Les nouveaux sports et les nouvelles compétitions (selon les saisons) apparaiss
 ## 9. Installation, scripts, clés API
 
 ### GitHub Actions (depuis le 20 novembre, PC éteint)
-Tout tourne sur le dépôt privé `johannsaada/prediction-market`, fichier `.github/workflows/paris.yml` : le matin (7 h 30 UTC), le soir (16 h UTC) et les prises v8. La base vit dans la release `db` (`markets.db.gz`, la précédente dans `markets.prev.db.gz`), les rapports dans `reports.zip`. Les clés : le secret `ENV_FILE` contient tout le `.env` ; après un changement de `.env`, relancer `gh secret set ENV_FILE -R johannsaada/prediction-market < .env` (avec le compte perso). Pour voir les rapports sur le PC : `pull.cmd` (ajouter `db` pour la base). Les tâches Windows `PM-morning` / `PM-evening` sont à désactiver, sinon les quotas d'API sont consommés deux fois.
+Tout tourne sur le dépôt privé `johannsaada/prediction-market`, fichier `.github/workflows/paris.yml` : le matin (7 h 30 UTC), le soir (16 h UTC) et les prises v8 (toutes les heures). Les lancements viennent de cron-job.org (3 tâches, jeton GitHub limité aux Actions de ce dépôt) : les horaires de GitHub partaient avec 6 à 8 heures de retard. La base vit dans la release `db` (`markets.db.gz`, la précédente dans `markets.prev.db.gz`), les rapports dans `reports.zip`. Les clés : le secret `ENV_FILE` contient tout le `.env` ; après un changement de `.env`, relancer `gh secret set ENV_FILE -R johannsaada/prediction-market < .env` (avec le compte perso). Pour voir les rapports sur le PC : `pull.cmd` (ajouter `db` pour la base). Les tâches Windows `PM-morning` / `PM-evening` sont à désactiver, sinon les quotas d'API sont consommés deux fois.
 
 ```bash
 python -m venv .venv
