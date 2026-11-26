@@ -4,6 +4,11 @@
 # GitHub starts scheduled runs late (6-8 hours on 20-21 Nov) or skips them, so there is no schedule here:
 # cron-job.org starts the runs on time through workflow_dispatch (UTC): morning at 07:30 (settle last night,
 # reports), evening at 16:00 (picks v2-v7, first v8 run), late every hour (v8: games starting within 75 minutes).
+#
+# No run may lose the bets of the run before. On 25 Nov the upload got a 502 and the next run started again from
+# the older database: the evening bets were lost. Now the upload is tried several times; if it still fails, the
+# database and reports are kept as the artifact "db-failed" (7 days) and the run fails. The next run takes that
+# artifact when it is newer than the release, and once its own upload works, deletes the "db-failed" artifacts.
 name: paris
 
 on:
@@ -13,6 +18,10 @@ on:
         type: choice
         options: [late, evening, morning]
         default: late
+      test_upload_failure:
+        description: "Test only: skip the release upload, as if GitHub kept failing"
+        type: boolean
+        default: false
 
 concurrency:
   group: db           # one run at a time: they all write the same database
@@ -20,6 +29,7 @@ concurrency:
 
 permissions:
   contents: write     # upload the release assets
+  actions: write      # read and delete the "db-failed" artifacts
 
 jobs:
   run:
@@ -47,6 +57,15 @@ jobs:
         id: db
         run: |
           gh release download db -p markets.db.gz -p reports.zip -D dl
+          released=$(gh release view db --json assets -q '.assets[] | select(.name == "markets.db.gz") | .updatedAt')
+          saved=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=db-failed&per_page=100" \
+            -q '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | select(. != null) | "\(.created_at) \(.workflow_run.id)"')
+          echo "release database: $released | newest db-failed artifact: ${saved:-none}"
+          if [ -n "$saved" ] && [[ "${saved%% *}" > "$released" ]]; then
+            echo "the last upload failed: starting from the database of run ${saved##* }"
+            gh run download "${saved##* }" -n db-failed -D saved
+            mv saved/markets.db.gz saved/reports.zip dl/
+          fi
           unzip -oq dl/reports.zip -d data
           gunzip -c dl/markets.db.gz > data/markets.db
           test "$(stat -c %s data/markets.db)" -gt 50000000
@@ -59,7 +78,8 @@ jobs:
       - name: Run
         run: python -m scripts.daily "$MODE" 2>&1 | tee -a data/daily.log
 
-      - name: Upload the database and the reports
+      - name: Pack the database and the reports
+        id: pack
         if: always() && steps.db.outcome == 'success'
         run: |
           rm -f .env
@@ -67,7 +87,28 @@ jobs:
           gzip -c data/markets.db > markets.db.gz
           cp dl/markets.db.gz markets.prev.db.gz
           (cd data && zip -qr ../reports.zip . -x markets.db v6_weights.json)
-          # GitHub sometimes answers 502 (25 Nov: the evening bets were lost), so try again before giving up.
-          upload() { for i in 1 2 3 4 5 6; do gh release upload db "$@" --clobber && return 0; sleep 30; done; return 1; }
+
+      - name: Upload the database and the reports
+        id: upload
+        if: always() && steps.pack.outcome == 'success'
+        run: |
+          if [ "${{ inputs.test_upload_failure }}" = "true" ]; then echo "test: upload skipped"; exit 1; fi
+          # GitHub sometimes answers 502: try again for about 5 minutes before giving up.
+          upload() { for i in 1 2 3 4 5 6 7 8 9 10; do gh release upload db "$@" --clobber && return 0; sleep 30; done; return 1; }
           upload markets.prev.db.gz
           upload markets.db.gz reports.zip
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=db-failed&per_page=100" -q '.artifacts[].id'); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          done
+
+      - name: Keep the database when the upload failed
+        if: always() && steps.upload.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-failed
+          path: |
+            markets.db.gz
+            reports.zip
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
