@@ -1,6 +1,6 @@
 """Daily experiment: a morning and an evening run, plus the v8 late runs (GitHub Actions, .github/workflows).
 
-Usage: python -m scripts.daily morning|evening|late
+Usage: python -m scripts.daily morning|evening|late|extra
   morning (07:30 UTC): decide which v5 orders were filled, settle last night, write the sports and outsider
                        reports, the ranking (classement) and the CLV report to data/reports/,
                        the per-sport money page (data/bilan.html),
@@ -9,6 +9,7 @@ Usage: python -m scripts.daily morning|evening|late
                        tonight's v2-v7 sports picks and v5 resting orders, the first v8 late run,
                        rebuild the HTML.
   late (every hour): v8 picks on the games starting within 75 minutes.
+  extra (by hand): only the bets of versions started after the evening run (see STEPS).
 """
 
 import subprocess
@@ -23,6 +24,8 @@ STEPS = {
     "evening": [("collect_markets", None), ("snapshot_tonight", None), ("sports_predict", None),
                 ("sports_predict --late", None), ("report_html", None), ("export_predictions", None)],
     "late": [("sports_predict --late", None)],
+    # new versions started after tonight's evening run: only their bets, at the current prices
+    "extra": [("sports_predict --only=sports_v96,sports_v97,sports_v98", None), ("report_html", None)],
 }
 
 

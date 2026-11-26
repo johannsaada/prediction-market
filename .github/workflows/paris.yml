@@ -16,7 +16,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [late, evening, morning]
+        options: [late, evening, morning, extra]
         default: late
       test_upload_failure:
         description: "Test only: skip the release upload, as if GitHub kept failing"

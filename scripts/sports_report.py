@@ -7,7 +7,7 @@
 - Brier score (lower = better) of our model vs the Polymarket price, on
   the first pre-game prediction of every market.
 Every section is printed for models v2 ("sports_all"), v3 ("sports_v3"), v4 ("sports_v4"), v5 ("sports_v5", v4 picks bought with resting orders)
-v6 ("sports_v6", v4 refitted per bet type) and v7 ("sports_v7", v6 on books of 2c or less), v8 ("sports_v8", v7 in the last 75 minutes before kick-off), v9 ("sports_v9", side markets mispriced against the main market), v9.5 ("sports_v95", v9 after fees, only if the ask holds $10),
+v6 ("sports_v6", v4 refitted per bet type) and v7 ("sports_v7", v6 on books of 2c or less), v8 ("sports_v8", v7 in the last 75 minutes before kick-off), v9 ("sports_v9", side markets mispriced against the main market), v9.5 ("sports_v95", v9 after fees, only if the ask holds $10), v9.6 / v9.7 / v9.8 ("sports_v96" / "sports_v97" / "sports_v98", v9 if the ask holds $10 / the same without 10-30 c / v9 without 10-30 c),
 for all nights together and night by night. Empty books (ask more than
 NO_SELLER above our probability) are left out of the P&L, as in the HTML.
 The Brier score is also given on tight books only (spread <= TIGHT): on a
@@ -24,7 +24,7 @@ from app.database.sqlite import connect
 from app.paper.portfolio import settle
 from scripts.export_predictions import night_of
 
-STRATEGIES = {"sports_all": "p_model", "sports_v3": "p_v3", "sports_v4": "p_v4", "sports_v5": "p_v4", "sports_v6": "p_v6", "sports_v7": "p_v6", "sports_v8": "p_v6", "sports_v9": "p_model", "sports_v95": "p_model"}
+STRATEGIES = {"sports_all": "p_model", "sports_v3": "p_v3", "sports_v4": "p_v4", "sports_v5": "p_v4", "sports_v6": "p_v6", "sports_v7": "p_v6", "sports_v8": "p_v6", "sports_v9": "p_model", "sports_v95": "p_model", "sports_v96": "p_model", "sports_v97": "p_model", "sports_v98": "p_model"}
 VALUE_EDGE = 0.03
 NO_SELLER = 0.25
 TIGHT = 0.10
@@ -69,7 +69,7 @@ async def report() -> None:
                    CASE pp.strategy WHEN 'sports_v5' THEN pp.cost / pp.contracts ELSE pr.cost END AS unit_cost
             FROM paper_positions pp
             JOIN predictions pr ON pr.token_id = pp.token_id AND pr.taken_at = pp.opened_at
-            WHERE pp.strategy IN ('sports_all', 'sports_v3', 'sports_v4', 'sports_v5', 'sports_v6', 'sports_v7', 'sports_v8', 'sports_v9', 'sports_v95')
+            WHERE pp.strategy IN ('sports_all', 'sports_v3', 'sports_v4', 'sports_v5', 'sports_v6', 'sports_v7', 'sports_v8', 'sports_v9', 'sports_v95', 'sports_v96', 'sports_v97', 'sports_v98')
             """)]
         first = [dict(r) for r in conn.execute(
             """

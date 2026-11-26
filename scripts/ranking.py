@@ -4,7 +4,8 @@ For each segment and each model (v2 "sports_all", v3 "sports_v3", v4 "sports_v4"
 v6 "sports_v6" = v4 refitted per bet type, v7 "sports_v7" = v6 on books of 2c or less,
 v8 "sports_v8" = v7 taken in the last 75 minutes before kick-off,
 v9 "sports_v9" = side markets mispriced against the main market of the same game,
-v9.5 "sports_v95" = v9 after fees, only if the ask holds $10):
+v9.5 "sports_v95" = v9 after fees, only if the ask holds $10,
+v9.6 / v9.7 / v9.8 = v9 if the ask holds $10 / the same without 10-30 c / v9 without 10-30 c):
 - picks, distinct games, win rate vs model expectation vs average price paid;
 - P&L with a 95% interval computed game by game (bets of one game are
   linked, so the game is the unit, not the bet);
@@ -39,7 +40,7 @@ from scripts.sports_predict import split_kind
 MIN_GAMES = 10
 NO_SELLER = 0.25
 TIGHT = 0.10
-MODELS = {"sports_v95": "v9.5", "sports_v9": "v9", "sports_v8": "v8", "sports_v7": "v7", "sports_v6": "v6", "sports_v5": "v5", "sports_v4": "v4", "sports_v3": "v3", "sports_all": "v2"}
+MODELS = {"sports_v98": "v9.8", "sports_v97": "v9.7", "sports_v96": "v9.6", "sports_v95": "v9.5", "sports_v9": "v9", "sports_v8": "v8", "sports_v7": "v7", "sports_v6": "v6", "sports_v5": "v5", "sports_v4": "v4", "sports_v3": "v3", "sports_all": "v2"}
 HTML = Path("data/classement.html")
 REPORTS = Path("data/reports")
 GROUPS = {"moneyline": "Vainqueur", "spreads": "Handicap", "totals": "Total",
@@ -81,7 +82,7 @@ def load() -> list[dict]:
                    CASE pp.strategy WHEN 'sports_v3' THEN p.p_v3 WHEN 'sports_v4' THEN p.p_v4 WHEN 'sports_v5' THEN p.p_v4 WHEN 'sports_v6' THEN p.p_v6 WHEN 'sports_v7' THEN p.p_v6 WHEN 'sports_v8' THEN p.p_v6 ELSE p.p_model END AS p
             FROM paper_positions pp
             JOIN predictions p ON p.token_id = pp.token_id AND p.taken_at = pp.opened_at
-            WHERE pp.strategy IN ('sports_all', 'sports_v3', 'sports_v4', 'sports_v5', 'sports_v6', 'sports_v7', 'sports_v8', 'sports_v9', 'sports_v95') AND pp.status = 'closed'
+            WHERE pp.strategy IN ('sports_all', 'sports_v3', 'sports_v4', 'sports_v5', 'sports_v6', 'sports_v7', 'sports_v8', 'sports_v9', 'sports_v95', 'sports_v96', 'sports_v97', 'sports_v98') AND pp.status = 'closed'
             """)]
     out = []
     for r in rows:

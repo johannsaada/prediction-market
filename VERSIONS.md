@@ -17,6 +17,9 @@ Mise : 10 $ par pari, sur tous les marchés de match. Le résultat est donné su
 | **v8** | `sports_v8` | 20 nov. | Même pari que la v7 | Comme la v7, mais **pris dans les 75 minutes avant le match**, à toute heure (prise toutes les heures) | | 0 | | |
 | **v9** | `sports_v9` | 22 nov. | v2, seulement sur les matchs où elle est d'accord avec Polymarket sur le vainqueur (2 cents près) | Au prix affiché, sur les autres marchés du match (handicap, total, score exact…) quand l'écart est de 2 cents ou moins et que le modèle voit 0 à 6 cents d'avance | ~250-500 | 0 | | |
 | **v9.5** | `sports_v95` | 25 nov. | Comme la v9 | Comme la v9, mais l'avance est comptée **après les frais** Polymarket, et seulement si **les 10 $ sont en vente** au prix affiché | ~150 | 0 | | |
+| **v9.6** | `sports_v96` | 26 nov. | Comme la v9 | Comme la v9 (avance comptée avant frais), mais **seulement si les 10 $ sont en vente** | | 0 | | |
+| **v9.7** | `sports_v97` | 26 nov. | Comme la v9 | Comme la v9.6, **sans les paris à 10-30 c** | | 0 | | |
+| **v9.8** | `sports_v98` | 26 nov. | Comme la v9 | Comme la v9, **sans les paris à 10-30 c** (pas de vérification des 10 $) | | 0 | | |
 
 Pour comparer les versions, il faut prendre les mêmes nuits, sinon on compare des nuits différentes :
 
