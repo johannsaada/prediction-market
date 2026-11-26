@@ -67,5 +67,7 @@ jobs:
           gzip -c data/markets.db > markets.db.gz
           cp dl/markets.db.gz markets.prev.db.gz
           (cd data && zip -qr ../reports.zip . -x markets.db v6_weights.json)
-          gh release upload db markets.prev.db.gz --clobber
-          gh release upload db markets.db.gz reports.zip --clobber
+          # GitHub sometimes answers 502 (25 Nov: the evening bets were lost), so try again before giving up.
+          upload() { for i in 1 2 3 4 5 6; do gh release upload db "$@" --clobber && return 0; sleep 30; done; return 1; }
+          upload markets.prev.db.gz
+          upload markets.db.gz reports.zip
