@@ -1,0 +1,160 @@
+"""Local site of the bets: http://127.0.0.1:8765 (this PC only, read only).
+
+Serves web/index.html and two JSON answers:
+  /api/meta  time of the data, last refresh, error if the refresh failed
+  /api/bets  every bet of data/bets.db, in columns (strings coded as numbers into a list of values)
+Keeps data/bets.db up to date: at start, then every REFRESH, downloads bets.db.gz from the release "db"
+when it is newer. While the release has no bets.db.gz, builds data/bets.db from data/markets.db.
+Usage: python -m web.server [--no-refresh]
+"""
+
+import gzip
+import json
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HOST, PORT = "127.0.0.1", 8765
+ROOT = Path(__file__).parent
+DATA = Path("data/bets.db")
+STAMP = Path("data/bets.db.stamp")  # updatedAt of the release asset we have
+MARKETS = Path("data/markets.db")
+REPO, ACCOUNT, ASSET = "johannsaada/prediction-market", "johannsaada", "bets.db.gz"
+REFRESH = 15 * 60
+STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/style.css": ("style.css", "text/css"),
+          "/fonts/public-sans-latin.woff2": ("fonts/public-sans-latin.woff2", "font/woff2")}
+
+state = {"checked_at": None, "error": None}
+cache = {"key": None, "body": None}
+lock = threading.Lock()
+
+
+def gh(*args: str) -> str:
+    token = subprocess.run(["gh", "auth", "token", "-u", ACCOUNT], capture_output=True, text=True, check=True)
+    env = {**os.environ, "GH_TOKEN": token.stdout.strip()}
+    return subprocess.run(["gh", *args], capture_output=True, text=True, check=True, env=env, timeout=300).stdout
+
+
+def refresh() -> None:
+    """Download the newest bets.db.gz of the release; on any failure keep the file we have."""
+    try:
+        assets = json.loads(gh("release", "view", "db", "-R", REPO, "--json", "assets"))["assets"]
+        released = next((a["updatedAt"] for a in assets if a["name"] == ASSET), None)
+        if released is None:
+            if not DATA.exists() and MARKETS.exists():
+                from scripts.export_bets import export
+                export(MARKETS, DATA)
+        elif not DATA.exists() or not STAMP.exists() or STAMP.read_text() != released:
+            with tempfile.TemporaryDirectory() as tmp:
+                gh("release", "download", "db", "-R", REPO, "-p", ASSET, "-D", tmp, "--clobber")
+                part = DATA.with_name(DATA.name + ".part")
+                with gzip.open(Path(tmp) / ASSET) as src, open(part, "wb") as dst:
+                    shutil.copyfileobj(src, dst)
+                with lock:
+                    os.replace(part, DATA)
+            STAMP.write_text(released)
+        state["error"] = None
+    except Exception as e:  # no internet, GitHub down, gh missing: the site goes on with the old data
+        state["error"] = f"{type(e).__name__}: {e}"[:300]
+    state["checked_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def refresh_loop() -> None:
+    while True:
+        refresh()
+        time.sleep(REFRESH)
+
+
+def connect() -> sqlite3.Connection:
+    return sqlite3.connect(f"file:{DATA.resolve().as_posix()}?mode=ro", uri=True)
+
+
+def meta() -> dict:
+    out = {"data_at": None, "checked_at": state["checked_at"], "error": state["error"]}
+    if DATA.exists():
+        with lock:
+            conn = connect()
+            row = conn.execute("SELECT value FROM meta WHERE key = 'data_at'").fetchone()
+            conn.close()
+        out["data_at"] = row and row[0]
+    return out
+
+
+def bets_body() -> bytes:
+    """All bets in columns, gzipped; computed again only when data/bets.db changes."""
+    if not DATA.exists():
+        return gzip.compress(b'{"n": 0, "columns": {}, "values": {}}')
+    key = DATA.stat().st_mtime_ns
+    if cache["key"] != key:
+        with lock:
+            conn = connect()
+            cur = conn.execute("SELECT * FROM bets ORDER BY id")
+            names = [d[0] for d in cur.description]
+            rows = cur.fetchall()
+            conn.close()
+        columns, values = {}, {}
+        for i, name in enumerate(names):
+            col = [r[i] for r in rows]
+            if any(isinstance(v, str) for v in col):
+                uniq = sorted({v for v in col if v is not None})
+                code = {v: n for n, v in enumerate(uniq)}
+                values[name] = uniq
+                col = [None if v is None else code[v] for v in col]
+            columns[name] = col
+        body = json.dumps({"n": len(rows), "columns": columns, "values": values}, separators=(",", ":"))
+        cache["key"], cache["body"] = key, gzip.compress(body.encode(), 5)
+    return cache["body"]
+
+
+class Handler(BaseHTTPRequestHandler):
+    def send(self, code: int, body: bytes, kind: str, zipped: bool = False) -> None:
+        self.send_response(code)
+        self.send_header("Content-Type", kind + "; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        if zipped:
+            self.send_header("Content-Encoding", "gzip")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self) -> None:
+        path = self.path.split("?")[0]
+        if path == "/api/meta":
+            self.send(200, json.dumps(meta()).encode(), "application/json")
+        elif path == "/api/bets":
+            self.send(200, bets_body(), "application/json", zipped=True)
+        elif path in STATIC:
+            name, kind = STATIC[path]
+            self.send(200, (ROOT / name).read_bytes(), kind)
+        else:
+            self.send(404, b"not found", "text/plain")
+
+    def refuse(self) -> None:
+        self.send(405, b"read only", "text/plain")
+
+    do_POST = do_PUT = do_DELETE = do_PATCH = refuse
+
+    def log_message(self, *args) -> None:
+        pass
+
+
+def serve(port: int = PORT, auto_refresh: bool = True) -> ThreadingHTTPServer:
+    server = ThreadingHTTPServer((HOST, port), Handler)
+    if auto_refresh:
+        threading.Thread(target=refresh_loop, daemon=True).start()
+    return server
+
+
+if __name__ == "__main__":
+    os.chdir(ROOT.parent)
+    print(f"http://{HOST}:{PORT}")
+    serve(auto_refresh="--no-refresh" not in sys.argv).serve_forever()

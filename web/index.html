@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="fr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paris · résultats</title>
+<link rel="preload" href="/fonts/public-sans-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script>document.documentElement.dataset.theme = localStorage.getItem("theme") || "dark";</script>
+</head>
+<body>
+<div class="app">
+  <nav class="rail" aria-label="Vues">
+    <a class="mark" href="#tableau" aria-label="Paris, résultats" title="Paris, résultats">
+      <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
+        <rect x="3" y="9" width="18" height="6" rx="1" fill="currentColor" opacity=".35"/>
+        <rect x="3" y="9" width="11" height="6" rx="1" fill="var(--accent)"/>
+        <rect x="15" y="5" width="2" height="14" fill="currentColor"/>
+      </svg>
+    </a>
+    <a class="nav" href="#tableau" data-view="tableau" title="Tableau croisé" aria-label="Tableau croisé">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M4 15h16M10 5v14" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+      <span>Tableau</span>
+    </a>
+    <a class="nav" href="#courbe" data-view="courbe" title="Courbe cumulée" aria-label="Courbe cumulée">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 19h16M5 16l4-5 4 3 6-8" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+      <span>Courbe</span>
+    </a>
+    <a class="nav" href="#prix" data-view="prix" title="Gagnés vs prix" aria-label="Gagnés vs prix">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 6h10M4 12h14M4 18h7" fill="none" stroke="currentColor" stroke-width="3"/><path d="M12 4v4M16 10v4M9 16v4" stroke="currentColor" stroke-width="1.5"/></svg>
+      <span>Prix</span>
+    </a>
+    <a class="nav" href="#liste" data-view="liste" title="Liste des paris" aria-label="Liste des paris">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h1M4 12h1M4 18h1" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+      <span>Liste</span>
+    </a>
+    <button class="nav theme" type="button" id="theme" title="Thème clair ou sombre" aria-label="Thème clair ou sombre">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M12 5a7 7 0 0 1 0 14z" fill="currentColor"/></svg>
+      <span>Thème</span>
+    </button>
+  </nav>
+
+  <main class="canvas">
+    <header class="title-row">
+      <div>
+        <h1>Résultats des paris</h1>
+        <p class="finding" id="finding">Chargement des paris…</p>
+      </div>
+      <div class="fresh">
+        <span id="fresh" class="num">—</span>
+        <button type="button" class="ghost" id="reload">Recharger</button>
+      </div>
+    </header>
+
+    <section class="filters" aria-label="Filtres">
+      <div class="versions" id="versions" role="group" aria-label="Versions"></div>
+      <div class="selects">
+        <label>Du <select id="from"></select></label>
+        <label>au <select id="to"></select></label>
+        <label>Sport <select id="sport"></select></label>
+        <label>Ligue <select id="league"></select></label>
+        <label>Type <select id="type"></select></label>
+        <label>Prix <select id="band"></select></label>
+        <button type="button" class="text" id="clear">Tout effacer</button>
+      </div>
+    </section>
+
+    <section class="kpis" id="kpis" aria-label="Totaux des filtres"></section>
+
+    <section class="view" id="view-tableau" aria-labelledby="h-tableau">
+      <div class="view-head">
+        <h2 id="h-tableau">Tableau croisé</h2>
+        <div class="group-by">
+          <label>Regrouper par <select id="g1"></select></label>
+          <label>puis par <select id="g2"></select></label>
+        </div>
+      </div>
+      <div class="table-wrap"><table id="pivot"></table></div>
+    </section>
+
+    <section class="view" id="view-courbe" aria-labelledby="h-courbe" hidden>
+      <div class="view-head">
+        <h2 id="h-courbe">Gain ou perte cumulé, nuit après nuit</h2>
+        <label class="check"><input type="checkbox" id="same"> Mêmes nuits seulement</label>
+      </div>
+      <p class="note" id="curve-note"></p>
+      <div class="chart" id="curve"></div>
+    </section>
+
+    <section class="view" id="view-prix" aria-labelledby="h-prix" hidden>
+      <div class="view-head">
+        <h2 id="h-prix">Gagnés vs prix payé, par tranche</h2>
+      </div>
+      <p class="note">Barre : part des paris gagnés. Trait : prix moyen payé. On bat le marché quand la barre dépasse le trait.</p>
+      <div class="ladders" id="ladders"></div>
+    </section>
+
+    <section class="view" id="view-liste" aria-labelledby="h-liste" hidden>
+      <div class="view-head">
+        <h2 id="h-liste">Liste des paris</h2>
+        <div class="list-tools">
+          <input type="search" id="search" placeholder="Équipe, ligue, marché" aria-label="Rechercher">
+          <label>Statut <select id="status"></select></label>
+        </div>
+      </div>
+      <div class="table-wrap"><table id="list"></table></div>
+      <div class="pager"><span id="range" class="num"></span><button type="button" class="ghost" id="prev">Précédents</button><button type="button" class="ghost" id="next">Suivants</button></div>
+    </section>
+  </main>
+</div>
+<div class="tip" id="tip" hidden></div>
+<script src="/app.js"></script>
+</body>
+</html>
