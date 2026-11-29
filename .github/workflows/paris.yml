@@ -101,6 +101,17 @@ jobs:
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
           done
 
+      # The small file of the bets read by the local site (web/server.py). A failure here does not fail the run:
+      # the site keeps its older file, the database above is what matters.
+      - name: Upload the bets for the site
+        if: always() && steps.upload.outcome == 'success'
+        continue-on-error: true
+        run: |
+          python -m scripts.export_bets bets.db
+          gzip -c bets.db > bets.db.gz
+          for i in 1 2 3 4 5; do gh release upload db bets.db.gz --clobber && exit 0; sleep 30; done
+          exit 1
+
       - name: Keep the database when the upload failed
         if: always() && steps.upload.outcome == 'failure'
         uses: actions/upload-artifact@v4

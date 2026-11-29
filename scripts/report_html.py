@@ -1,7 +1,7 @@
 """Readable HTML page of the sports picks: data/pronostics.html.
 
 One card per game (Israel time), main bets first (winner, spread, total),
-other bets folded. Filters: night, model (v2 / v3 / v4 / v5 / v6 / v7 / v8 / v9 / v9.5 / v9.6 / v9.7 / v9.8), competition, bet type,
+other bets folded. Filters: night, model (v4 / v7 / v8 / v9 / v9.6 / v9.7, the versions kept on 29 Nov), competition, bet type,
 search, edge only.
 Run again after sports_report to show results.
 """
@@ -78,7 +78,7 @@ Prix = coût d'un contrat Polymarket qui rapporte 1 $. Avantage = proba − prix
 « Annulé » = match remboursé 50/50, exclu aussi.</p>
 <div class="bar">
   <select id="night"></select>
-  <select id="model"><option value="sports_all">Modèle v2</option><option value="sports_v3">Modèle v3</option><option value="sports_v4">Modèle v4</option><option value="sports_v5">Modèle v5</option><option value="sports_v6">Modèle v6</option><option value="sports_v7">Modèle v7</option><option value="sports_v8">Modèle v8</option><option value="sports_v9">Modèle v9</option><option value="sports_v95">Modèle v9.5</option><option value="sports_v96">Modèle v9.6</option><option value="sports_v97">Modèle v9.7</option><option value="sports_v98">Modèle v9.8</option></select>
+  <select id="model"><option value="sports_v4">Modèle v4</option><option value="sports_v7">Modèle v7</option><option value="sports_v8">Modèle v8</option><option value="sports_v9">Modèle v9</option><option value="sports_v96">Modèle v9.6</option><option value="sports_v97">Modèle v9.7</option></select>
   <select id="comp"><option value="">Toutes les compétitions</option></select>
   <select id="type"><option value="main">Vainqueur, handicap, total</option><option value="">Tous les types de paris</option></select>
   <input type="search" id="q" placeholder="Rechercher une équipe…">
@@ -151,7 +151,7 @@ render();
 
 
 async def build() -> None:
-    rows = await load_rows(("sports_all", "sports_v3", "sports_v4", "sports_v5", "sports_v6", "sports_v7", "sports_v8", "sports_v9", "sports_v95", "sports_v96", "sports_v97", "sports_v98"))
+    rows = await load_rows(("sports_v4", "sports_v7", "sports_v8", "sports_v9", "sports_v96", "sports_v97"))
     data = []
     for r in rows:
         start = datetime.fromisoformat(r["start_time"].replace("Z", "+00:00")) + ISRAEL

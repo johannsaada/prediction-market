@@ -32,6 +32,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app.analysis.bets import FULL_10_ONLY, full_10
 from app.database.sqlite import connect
 from app.sports import espn
 from scripts.export_predictions import ISRAEL, LEAGUES, night_of
@@ -40,7 +41,8 @@ from scripts.sports_predict import split_kind
 MIN_GAMES = 10
 NO_SELLER = 0.25
 TIGHT = 0.10
-MODELS = {"sports_v98": "v9.8", "sports_v97": "v9.7", "sports_v96": "v9.6", "sports_v95": "v9.5", "sports_v9": "v9", "sports_v8": "v8", "sports_v7": "v7", "sports_v6": "v6", "sports_v5": "v5", "sports_v4": "v4", "sports_v3": "v3", "sports_all": "v2"}
+# The versions shown since 29 Nov (the others stopped); v8 counts only the bets where the whole $10 was on sale.
+MODELS = {"sports_v97": "v9.7", "sports_v96": "v9.6", "sports_v9": "v9", "sports_v8": "v8", "sports_v7": "v7", "sports_v4": "v4"}
 HTML = Path("data/classement.html")
 REPORTS = Path("data/reports")
 GROUPS = {"moneyline": "Vainqueur", "spreads": "Handicap", "totals": "Total",
@@ -75,21 +77,23 @@ def load() -> list[dict]:
             if col not in columns:
                 conn.execute(f"ALTER TABLE predictions ADD COLUMN {col} {kind}")
         rows = [dict(r) for r in conn.execute(
-            """
-            SELECT pp.strategy, pp.opened_at, pp.token_id, pp.pnl, pp.payout, pp.contracts, pp.cost,
+            f"""
+            SELECT pp.strategy, pp.opened_at, pp.token_id, pp.pnl, pp.payout, pp.contracts, pp.cost, p.ask_size,
                    p.event_slug, p.start_time, p.market_type, p.best_ask, p.best_bid, p.alert,
                    p.p_pin, p.absents,
                    CASE pp.strategy WHEN 'sports_v3' THEN p.p_v3 WHEN 'sports_v4' THEN p.p_v4 WHEN 'sports_v5' THEN p.p_v4 WHEN 'sports_v6' THEN p.p_v6 WHEN 'sports_v7' THEN p.p_v6 WHEN 'sports_v8' THEN p.p_v6 ELSE p.p_model END AS p
             FROM paper_positions pp
             JOIN predictions p ON p.token_id = pp.token_id AND p.taken_at = pp.opened_at
-            WHERE pp.strategy IN ('sports_all', 'sports_v3', 'sports_v4', 'sports_v5', 'sports_v6', 'sports_v7', 'sports_v8', 'sports_v9', 'sports_v95', 'sports_v96', 'sports_v97', 'sports_v98') AND pp.status = 'closed'
-            """)]
+            WHERE pp.strategy IN ({','.join('?' * len(MODELS))}) AND pp.status = 'closed'
+            """, tuple(MODELS))]
     out = []
     for r in rows:
         if r["p"] is None or 0.001 < r["payout"] < r["contracts"] - 0.001:
             continue  # cancelled game
         if r["best_ask"] - r["p"] > NO_SELLER:
             continue  # empty book
+        if r["strategy"] in FULL_10_ONLY and not full_10(r):
+            continue  # v8: the whole $10 was not on sale
         league = r["event_slug"].split("-")[0]
         r.update(league=league, sport=sport(league), type=bet_type(r["market_type"]), won=int(r["pnl"] > 0), night=night_of(r["opened_at"]),
                  game=r["event_slug"].replace("-more-markets", "").replace("-exact-score", "")

@@ -74,6 +74,9 @@ nights 21-25 rebuilt after the fact:
 - v9.8: v9 without the bets priced 10 to 30 c, no depth check (-0.6%).
 "--only=strategy,..." places only those strategies (start new versions after the evening run).
 
+Stopped on 29 Nov (STOPPED, user choice): v2, v3, v5, v6, v9.5 and v9.8 place no more bets.
+Their probabilities are still computed: v4 is built on v3, v7 and v8 on v6.
+
 Pre-bet checks, reason stored in predictions.alert:
 - no bet: the ESPN game is not "scheduled" (postponed, cancelled) or the
   kick-off times disagree;
@@ -125,6 +128,7 @@ V9_AGREE = 0.02     # v2 vs Polymarket mid, on every moneyline market of the gam
 V9_MAX_EDGE = 0.06
 V95_STRATEGY = "sports_v95"
 V96_STRATEGY, V97_STRATEGY, V98_STRATEGY = "sports_v96", "sports_v97", "sports_v98"
+STOPPED = {STRATEGY, V3_STRATEGY, V5_STRATEGY, V6_STRATEGY, V95_STRATEGY, V98_STRATEGY}
 V97_SKIP = (0.10, 0.30)  # v9.7 / v9.8: no bet when the ask is in this band
 MAKER_ORDERS = """
 CREATE TABLE IF NOT EXISTS maker_orders (
@@ -616,7 +620,7 @@ async def main() -> None:
 
         def post(e, m, idx, tok, other, label, bid, queue):
             """v5: a resting buy order at the best bid, filled or not decided by scripts.maker_fill."""
-            if not bid or (V5_STRATEGY, str(m["id"])) in held or (ONLY and V5_STRATEGY not in ONLY):
+            if V5_STRATEGY in STOPPED or not bid or (V5_STRATEGY, str(m["id"])) in held or (ONLY and V5_STRATEGY not in ONLY):
                 return
             held.add((V5_STRATEGY, str(m["id"])))
             new_bets[V5_STRATEGY] += 1
@@ -630,7 +634,7 @@ async def main() -> None:
             )
 
         def place(strategy, e, m, idx, tok, label, cost):
-            if not cost or (strategy, str(m["id"])) in held or (ONLY and strategy not in ONLY):
+            if strategy in STOPPED or not cost or (strategy, str(m["id"])) in held or (ONLY and strategy not in ONLY):
                 return 0
             held.add((strategy, str(m["id"])))
             new_bets[strategy] += 1
@@ -693,7 +697,7 @@ async def main() -> None:
                     if cheap:
                         place(V7_STRATEGY, e, m, idx, tok, label, cost)
                 if idx == pick_v4 and not blocked:
-                    # v5 = the same picks as v4, only the way of buying differs.
+                    # v5 = the same picks as v4, only the way of buying differs (stopped: post() places nothing).
                     if place(V4_STRATEGY, e, m, idx, tok, label, cost) and len(toks) == 2:
                         post(e, m, idx, tok, toks[1 - idx], label, bid, bid_size)
                 rows.append((taken_at, MODEL_VERSION, e["slug"], str(m["id"]), tok, idx,

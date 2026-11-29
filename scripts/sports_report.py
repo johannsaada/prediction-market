@@ -21,10 +21,12 @@ from datetime import datetime, timezone
 from app.connectors.polymarket.client import PolymarketClient
 from app.connectors.polymarket.parser import parse_list
 from app.database.sqlite import connect
+from app.analysis.bets import FULL_10_ONLY, full_10
 from app.paper.portfolio import settle
 from scripts.export_predictions import night_of
 
-STRATEGIES = {"sports_all": "p_model", "sports_v3": "p_v3", "sports_v4": "p_v4", "sports_v5": "p_v4", "sports_v6": "p_v6", "sports_v7": "p_v6", "sports_v8": "p_v6", "sports_v9": "p_model", "sports_v95": "p_model", "sports_v96": "p_model", "sports_v97": "p_model", "sports_v98": "p_model"}
+# The versions shown since 29 Nov (the others stopped); v8 counts only the bets where the whole $10 was on sale.
+STRATEGIES = {"sports_v4": "p_v4", "sports_v7": "p_v6", "sports_v8": "p_v6", "sports_v9": "p_model", "sports_v96": "p_model", "sports_v97": "p_model"}
 VALUE_EDGE = 0.03
 NO_SELLER = 0.25
 TIGHT = 0.10
@@ -64,13 +66,13 @@ async def report() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_predictions_market ON predictions(market_id, taken_at)")
         settle(conn, closed, datetime.now(timezone.utc).isoformat())
         picks = [dict(r) for r in conn.execute(
-            """
-            SELECT pp.*, pr.p_model, pr.p_v3, pr.p_v4, pr.p_v6, pr.market_type, pr.event_slug, pr.best_ask, pr.best_bid,
+            f"""
+            SELECT pp.*, pr.p_model, pr.p_v3, pr.p_v4, pr.p_v6, pr.market_type, pr.event_slug, pr.best_ask, pr.best_bid, pr.ask_size,
                    CASE pp.strategy WHEN 'sports_v5' THEN pp.cost / pp.contracts ELSE pr.cost END AS unit_cost
             FROM paper_positions pp
             JOIN predictions pr ON pr.token_id = pp.token_id AND pr.taken_at = pp.opened_at
-            WHERE pp.strategy IN ('sports_all', 'sports_v3', 'sports_v4', 'sports_v5', 'sports_v6', 'sports_v7', 'sports_v8', 'sports_v9', 'sports_v95', 'sports_v96', 'sports_v97', 'sports_v98')
-            """)]
+            WHERE pp.strategy IN ({','.join('?' * len(STRATEGIES))})
+            """, tuple(STRATEGIES))]
         first = [dict(r) for r in conn.execute(
             """
             SELECT p.* FROM predictions p
@@ -111,10 +113,12 @@ def section(picks: list[dict]) -> None:
     # Cancelled games resolve 50/50: neither a win nor a loss for the model.
     void = [p for p in done if 0.001 < p["payout"] < p["contracts"] - 0.001]
     real = [p for p in done if p["best_ask"] - p["p_model"] <= NO_SELLER and p not in void]
+    full = [p for p in real if p["strategy"] not in FULL_10_ONLY or full_10(p)]
     print(f"Picks: {len(picks)} | settled: {len(done)} | still open: {len(picks) - len(done)}"
           f" | voided (refunded 50/50): {len(void)} (${sum(p['pnl'] for p in void):+.2f})"
-          f" | empty books left out: {len(done) - len(real) - len(void)}")
-    done = real
+          f" | empty books left out: {len(done) - len(real) - len(void)}"
+          + (f" | without the whole $10 on sale, left out: {len(real) - len(full)}" if len(full) < len(real) else ""))
+    done = full
     if not done:
         return
 

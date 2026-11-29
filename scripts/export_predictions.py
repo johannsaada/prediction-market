@@ -167,7 +167,7 @@ async def load_rows(strategies: tuple[str, ...] = ("sports_all",)) -> list[dict]
 
 
 async def export() -> None:
-    rows = await load_rows()
+    rows = await load_rows(("sports_v4",))  # v2 stopped on 29 Nov; v4 also bets every game market
     wb = Workbook()
     head_font, head_fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="1F4E78")
 
