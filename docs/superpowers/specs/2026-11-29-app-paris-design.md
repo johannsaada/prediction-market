@@ -31,7 +31,7 @@ Trois parties, chacune avec un seul rôle :
 
 1. **`app/analysis/bets.py`** : la source unique des paris réglés. Le rapport du matin, le site et le résumé Telegram l'utilisent tous. Les chiffres sont donc les mêmes partout.
 2. **`scripts/export_bets.py`** : lancé à chaque run GitHub. Il écrit `bets.db`, une petite base avec seulement les paris des versions montrées, compressée en `bets.db.gz` et ajoutée à la release `db`.
-3. **`site/`** : le serveur local (`site/server.py`) et la page (`site/index.html`, `site/app.js`, `site/style.css`).
+3. **`web/`** : le serveur local (`web/server.py`) et la page (`web/index.html`, `web/app.js`, `web/style.css`).
 
 ## 1. La source des paris (`app/analysis/bets.py`)
 
@@ -68,7 +68,7 @@ Règles, les mêmes que `sports_report` aujourd'hui :
 
 Les résultats (gagné ou perdu) arrivent avec le run du matin, qui règle les paris. Les runs de chaque heure ajoutent les nouveaux paris de la v8, encore en cours.
 
-## 3. Le serveur local (`site/server.py`)
+## 3. Le serveur local (`web/server.py`)
 
 - Python seul, sans rien installer (`http.server`, `sqlite3`), dans le `.venv` du projet.
 - Écoute seulement sur `127.0.0.1:8765`. Lecture seule : la base est ouverte en `mode=ro`.

@@ -1,0 +1,61 @@
+import sqlite3
+
+from app.analysis.bets import band, load_bets, sport
+from app.database.sqlite import SCHEMA
+
+PREDICTIONS = """
+CREATE TABLE predictions (
+    taken_at TEXT, model TEXT, event_slug TEXT, market_id TEXT, token_id TEXT, token_index INTEGER, label TEXT,
+    market_type TEXT, line REAL, start_time TEXT, p_model REAL, p_book REAL, p_own REAL, best_ask REAL,
+    best_bid REAL, cost REAL, edge REAL, bet INTEGER, p_v3 REAL, alert TEXT, p_pin REAL, p_v4 REAL,
+    absents TEXT, bid_size REAL, ask_size REAL, p_v6 REAL, PRIMARY KEY (taken_at, token_id))
+"""
+OPENED = "2026-11-28T17:00:00+00:00"  # 19:00 in Israel, night of the 28th
+
+
+def db(*bets):
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = sqlite3.Row
+    conn.executescript(SCHEMA + PREDICTIONS)
+    for i, (strategy, price, status, payout, ask_size, best_ask, slug) in enumerate(bets):
+        token = f"t{i}"
+        contracts = 10 / price
+        paid = None if payout is None else payout * contracts  # payout per contract: 1 won, 0.5 void, 0 lost
+        conn.execute(
+            "INSERT INTO paper_positions (strategy, group_id, opened_at, market_id, question, token_id, outcome,"
+            " contracts, cost, status, payout, pnl) VALUES (?, 'g', ?, ?, 'Lakers vs. Celtics: O/U 220.5 -> Over',"
+            " ?, 'YES', ?, 10, ?, ?, ?)",
+            (strategy, OPENED, f"m{i}", token, contracts, status, paid, None if paid is None else paid - 10))
+        conn.execute(
+            "INSERT INTO predictions (taken_at, model, event_slug, market_id, token_id, market_type, start_time,"
+            " p_model, p_v4, p_v6, best_ask, best_bid, cost, ask_size) VALUES (?, 'v2', ?, ?, ?, 'totals',"
+            " '2026-11-29T00:30:00Z', ?, ?, ?, ?, ?, ?, ?)",
+            (OPENED, slug, f"m{i}", token, price, price, price, best_ask, best_ask - 0.01, price, ask_size))
+    return conn
+
+
+def test_statuses_and_fields():
+    conn = db(
+        ("sports_v8", 0.60, "closed", 1.0, 1000.0, 0.60, "nba-lal-bos-2026-11-28"),  # won
+        ("sports_v8", 0.60, "closed", 1.0, 5.0, 0.60, "nba-lal-bos-2026-11-28"),     # $10 not on sale
+        ("sports_v4", 0.60, "closed", 0.5, None, 0.60, "nba-lal-bos-2026-11-28"),    # void, refunded 50/50
+        ("sports_v9", 0.20, "closed", 0.0, None, 0.50, "epl-ars-che-2026-11-28"),    # ask 30c above the model
+        ("sports_v97", 0.05, "open", None, 500.0, 0.05, "epl-ars-che-2026-11-28"),   # still open
+        ("sports_all", 0.60, "closed", 1.0, None, 0.60, "nba-lal-bos-2026-11-28"),   # v2: not shown
+    )
+    bets = load_bets(conn)
+    assert [b["status"] for b in bets] == ["gagné", "pas 10 $", "annulé", "carnet vide", "en cours"]
+    won = bets[0]
+    assert won["version"] == "v8" and won["night"] == "2026-11-28" and won["sport"] == "Basket"
+    assert won["league"] == "nba" and won["league_name"] == "NBA" and won["band"] == "50-70 c"
+    assert won["match"] == "Lakers vs. Celtics" and won["market"] == "O/U 220.5 -> Over"
+    assert round(won["price"], 4) == 0.60 and round(won["pnl"], 2) == round(10 / 0.6 - 10, 2)
+    assert won["minutes_before"] == 450 and won["full_10"] == 1
+    assert bets[4]["version"] == "v9.7" and bets[4]["sport"] == "Foot" and bets[4]["band"] == "0-10 c"
+
+
+def test_band_edges_and_sports():
+    assert [band(p) for p in (0.0, 0.0999, 0.10, 0.30, 0.50, 0.70, 0.99)] == \
+        ["0-10 c", "0-10 c", "10-30 c", "30-50 c", "50-70 c", "70 c et plus", "70 c et plus"]
+    assert [sport(x) for x in ("nba", "cbb", "cwbb", "nfl", "cfb", "nhl", "ucl")] == \
+        ["Basket", "Basket", "Basket", "Football US", "Football US", "Hockey", "Foot"]
