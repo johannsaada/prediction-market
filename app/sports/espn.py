@@ -89,6 +89,10 @@ def parse_game(event: dict[str, Any]) -> dict[str, Any]:
         "espn_id": event["id"],
         "start": event["date"],
         "status": comp["status"]["type"]["name"],
+        "state": comp["status"]["type"].get("state"),  # pre / in / post
+        "detail": comp["status"]["type"].get("shortDetail"),  # "Final", "Q3 5:12", "HT", "7:30 PM ET"
+        "home_score": next((c.get("score") for c in comp["competitors"] if c["homeAway"] == "home"), None),
+        "away_score": next((c.get("score") for c in comp["competitors"] if c["homeAway"] == "away"), None),
         "home": {"name": teams["home"]["displayName"], "short": teams["home"].get("name") or teams["home"].get("shortDisplayName"), "abbr": teams["home"].get("abbreviation")},
         "away": {"name": teams["away"]["displayName"], "short": teams["away"].get("name") or teams["away"].get("shortDisplayName"), "abbr": teams["away"].get("abbreviation")},
         "ml_home": _odds(_close(ml.get("home"))),
@@ -109,6 +113,8 @@ def scoreboard(client: httpx.Client, league: str, dates: list[str]) -> list[dict
         params = {"dates": d, "limit": "300"}
         if league in ("cbb", "cwbb"):
             params["groups"] = "50"  # all Division I, not only top 25
+        elif league == "cfb":
+            params["groups"] = "80"  # all FBS games, not only the ranked teams
         response = client.get(f"{BASE}/site/v2/sports/{LEAGUES[league]}/scoreboard", params=params)
         if response.status_code != 200:
             continue

@@ -5,6 +5,7 @@ best ask was more than NO_SELLER above our probability is "carnet vide" (nobody 
 price); both stay out of the results. v8 only counts the bets where the whole $10 was on sale.
 """
 
+import re
 import sqlite3
 from datetime import datetime
 
@@ -25,6 +26,33 @@ SPORTS = {"nba": "Basket", "cbb": "Basket", "cwbb": "Basket", "nfl": "Football U
           "nhl": "Hockey"}
 FULL_10_ONLY = {"sports_v8"}
 COUNTED = ("gagné", "perdu")  # the other statuses stay out of the results
+# "Heat vs. Cavaliers", "Heat vs. Cavaliers: O/U 238.5", "Heat vs. Cavaliers -> Cavaliers"; not "Spread: Heat (-1.5)"
+TITLE = re.compile(r"^(.+? vs\.? .+?)(?=: | -> |$)")
+GAME = re.compile(r"^.*?\d{4}-\d{2}-\d{2}")  # one game, several Polymarket events: "-more-markets", "-exact-score"...
+
+
+def game_of(slug: str | None) -> str:
+    m = GAME.match(slug or "")
+    return m.group(0) if m else slug or "?"
+
+
+def titles(conn: sqlite3.Connection, questions: list[tuple[str, str]]) -> dict[str, str]:
+    """Game -> "Team A vs. Team B", from the markets of the game that name both teams.
+
+    Soccer questions wrap the teams ("Will A vs. B end in a draw?", "A to score first vs. B?"): those are
+    unwrapped or skipped, and the shortest title of a game wins ("Heat vs. Cavaliers", not its O/U line).
+    """
+    out = {}
+    rows = list(questions) + list(conn.execute("SELECT event_slug, question FROM markets WHERE question LIKE '% vs%'"))
+    for slug, question in rows:
+        q = re.sub(r"^Will (.+?) end in a draw\?$", r"\1", question or "")
+        if " to score first" in q or q.startswith("Will "):
+            continue
+        m = TITLE.match(q)
+        game = game_of(slug)
+        if m and (game not in out or len(m.group(1)) < len(out[game])):
+            out[game] = m.group(1)
+    return out
 
 
 def band(price: float) -> str:
@@ -35,16 +63,26 @@ def sport(league: str) -> str:
     return SPORTS.get(league, "Foot")
 
 
-def status(row: sqlite3.Row, p: float | None) -> str:
-    if row["status"] != "closed":
-        return "en cours"
-    if 0.001 < row["payout"] < row["contracts"] - 0.001:
-        return "annulé"
+def rule(row: sqlite3.Row, p: float | None) -> str | None:
+    """Why a bet stays out of the results whatever the score, known when it is placed; None if it counts."""
     if p is not None and row["best_ask"] is not None and row["best_ask"] - p > NO_SELLER:
         return "carnet vide"
     if row["strategy"] in FULL_10_ONLY and not full_10(row):
         return "pas 10 $"
-    return "gagné" if row["pnl"] > 0 else "perdu"
+    return None
+
+
+def settled(payout: float, contracts: float, pnl: float, out: str | None) -> str:
+    """Status of a resolved bet: the same rules whether the morning run or the site resolved it."""
+    if 0.001 < payout < contracts - 0.001:
+        return "annulé"
+    return out or ("gagné" if pnl > 0 else "perdu")
+
+
+def status(row: sqlite3.Row, p: float | None) -> str:
+    if row["status"] != "closed":
+        return "en cours"
+    return settled(row["payout"], row["contracts"], row["pnl"], rule(row, p))
 
 
 def full_10(row: sqlite3.Row) -> bool:
@@ -54,7 +92,7 @@ def full_10(row: sqlite3.Row) -> bool:
 def load_bets(conn: sqlite3.Connection, strategies: dict = VERSIONS) -> list[dict]:
     rows = conn.execute(
         f"""
-        SELECT pp.id, pp.strategy, pp.opened_at, pp.market_id, pp.question, pp.contracts, pp.cost AS stake,
+        SELECT pp.id, pp.strategy, pp.opened_at, pp.market_id, pp.outcome, pp.question, pp.contracts, pp.cost AS stake,
                pp.status, pp.payout, pp.pnl, pr.event_slug, pr.market_type, pr.start_time, pr.best_ask,
                pr.ask_size, pr.p_model, pr.p_v4, pr.p_v6
         FROM paper_positions pp
@@ -62,11 +100,14 @@ def load_bets(conn: sqlite3.Connection, strategies: dict = VERSIONS) -> list[dic
         WHERE pp.strategy IN ({','.join('?' * len(strategies))})
         ORDER BY pp.id
         """, tuple(strategies)).fetchall()
+    names = titles(conn, [(r["event_slug"], r["question"]) for r in rows])
     bets = []
     for r in rows:
         version, col = strategies[r["strategy"]]
         league = (r["event_slug"] or "?").split("-")[0]
-        match, _, market = (r["question"] or "").partition(": ")
+        question = r["question"] or ""
+        match = names.get(game_of(r["event_slug"])) or question.partition(" -> ")[0]
+        market = question[len(match) + 2:] if question.startswith(match + ": ") else question
         price = r["stake"] / r["contracts"]
         start = r["start_time"] and datetime.fromisoformat(r["start_time"].replace("Z", "+00:00"))
         opened = datetime.fromisoformat(r["opened_at"].replace("Z", "+00:00"))
@@ -76,6 +117,9 @@ def load_bets(conn: sqlite3.Connection, strategies: dict = VERSIONS) -> list[dic
             "market_type": r["market_type"] or "?", "match": match, "market": market, "price": price,
             "band": band(price), "stake": r["stake"], "pnl": r["pnl"], "status": status(r, r[col]),
             "minutes_before": round((start - opened).total_seconds() / 60) if start else None,
-            "full_10": int(full_10(r)),
+            "full_10": int(full_10(r)), "rule": rule(r, r[col]),
+            # what the site needs to resolve an open bet and find its game (web/live.py)
+            "market_id": r["market_id"], "outcome": r["outcome"], "contracts": r["contracts"],
+            "start_time": r["start_time"],
         })
     return bets

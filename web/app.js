@@ -43,7 +43,7 @@ const nightLabel = (n) => dayFmt.format(new Date(n + "T12:00:00Z"));
 const typeLabel = (t) => TYPES[t] || t.replaceAll("_", " ");
 
 let D = null;          // { n, columns, values }
-let dataAt = null;
+let dataAt = null, liveAt = null;
 const S = Object.assign({
   versions: null, from: "", to: "", sport: "", league: "", type: "", band: "",
   g1: "version", g2: "", sort: null, same: true, search: "", status: "", page: 0, listSort: { key: "id", dir: -1 },
@@ -66,6 +66,7 @@ async function load() {
   const [meta, bets] = await Promise.all([fetch("/api/meta").then((r) => r.json()), fetch("/api/bets").then((r) => r.json())]);
   D = bets;
   dataAt = meta.data_at;
+  liveAt = meta.live_at;
   leagueNames = new Map();
   if (D.n) for (let i = 0; i < D.n; i++) leagueNames.set(val("league", i), val("league_name", i));
   showFresh(meta);
@@ -78,7 +79,8 @@ function showFresh(meta) {
   if (!meta.data_at) { $("fresh").textContent = "Aucune donnée"; return; }
   const at = new Date(meta.data_at);
   const old = Date.now() - at.getTime() > 2 * 3600 * 1000;
-  $("fresh").textContent = `Données du ${stampFmt.format(at)}${meta.error ? " · mise à jour impossible" : ""}`;
+  const liveAt = meta.live_at ? ` · résultats en direct de ${stampFmt.format(new Date(meta.live_at)).split(" ").pop()}` : "";
+  $("fresh").textContent = `Données du ${stampFmt.format(at)}${meta.error ? " · mise à jour impossible" : ""}${liveAt}`;
   box.classList.toggle("stale", old || !!meta.error);
   $("fresh").title = meta.error || "";
 }
@@ -378,7 +380,7 @@ function renderList(rows) {
   const body = shown.map((i) => {
     const at = new Date(val("opened_at", i)), s = val("status", i), pnl = D.columns.pnl[i];
     return `<tr><td class="num">${stampFmt.format(at)}</td><td class="id">${esc(val("version", i))}</td>`
-      + `<td class="wide">${esc(val("match", i))}<small>${esc(typeLabel(val("market_type", i)))} · ${esc(val("market", i))}</small></td>`
+      + `<td class="wide">${esc(val("match", i))}${scoreTag(i)}<small>${esc(typeLabel(val("market_type", i)))} · ${esc(val("market", i))}</small></td>`
       + `<td>${esc(val("league_name", i))}</td><td class="num key">${cents(D.columns.price[i])}</td><td class="num">${N2.format(D.columns.stake[i])} $</td>`
       + `<td>${pill(s)}</td><td class="num key ${COUNTED.has(s) ? tone(pnl) : ""}">${COUNTED.has(s) ? money(pnl, 2) : "—"}</td></tr>`;
   }).join("");
@@ -386,6 +388,15 @@ function renderList(rows) {
   $("range").textContent = list.length ? `${N0.format(S.page * PAGE + 1)}-${N0.format(S.page * PAGE + shown.length)} sur ${N0.format(list.length)}` : "0 pari";
   $("prev").disabled = S.page === 0;
   $("next").disabled = S.page >= pages - 1;
+}
+
+// the game's score from the live layer (ESPN), or its kick-off time while nothing is known
+function scoreTag(i) {
+  const sc = D.columns.score ? val("score", i) : null;
+  if (sc && sc !== "À venir") return ` <span class="score${sc.startsWith("En cours") ? " live" : ""}">${esc(sc)}</span>`;
+  const start = val("start_time", i);
+  if (start && val("status", i) === "en cours" && new Date(start) > Date.now()) return ` <span class="score">À venir · ${stampFmt.format(new Date(start))}</span>`;
+  return "";
 }
 
 /* ---------- views and events ---------- */
@@ -469,12 +480,12 @@ window.addEventListener("hashchange", showView);
 let resizing;
 window.addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(() => currentView() === "courbe" && render(), 150); });
 
-// new data: the server refreshes data/bets.db every 15 minutes; the page looks every 5
+// new data: the server refreshes data/bets.db every 15 minutes and the live results every 5; the page looks every minute
 setInterval(async () => {
   try {
     const meta = await fetch("/api/meta").then((r) => r.json());
-    if (meta.data_at !== dataAt) await load(); else showFresh(meta);
+    if (meta.data_at !== dataAt || meta.live_at !== liveAt) await load(); else showFresh(meta);
   } catch { /* server stopped: keep what is on screen */ }
-}, 5 * 60 * 1000);
+}, 60 * 1000);
 
 load().then(showView).catch(() => { $("finding").textContent = "Le serveur ne répond pas. Relance site.cmd."; });

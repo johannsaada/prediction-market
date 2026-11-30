@@ -111,6 +111,8 @@ th[aria-sort="ascending"]::after { content: " ↑"; }
 td { height: var(--row-height); padding: 0 16px; border-top: 1px solid var(--rule); white-space: nowrap; color: var(--muted); }
 td.id { color: var(--text); font-weight: 500; }
 td.wide { white-space: normal; min-width: 240px; color: var(--text); }
+td.wide .score { margin-left: 8px; color: var(--muted); font-size: var(--fs-small); white-space: nowrap; }
+td.wide .score.live { color: var(--accent); }
 td.wide small { display: block; color: var(--muted); font-size: var(--fs-small); line-height: 16px; }
 .num { text-align: right; }
 td.num.key { color: var(--text); }

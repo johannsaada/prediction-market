@@ -16,7 +16,8 @@ from app.database.sqlite import DB_PATH
 OUTPUT = Path("data/bets.db")
 COLUMNS = ("id INTEGER PRIMARY KEY, version TEXT, night TEXT, opened_at TEXT, sport TEXT, league TEXT,"
            " league_name TEXT, market_type TEXT, match TEXT, market TEXT, price REAL, band TEXT, stake REAL,"
-           " pnl REAL, status TEXT, minutes_before INTEGER, full_10 INTEGER")
+           " pnl REAL, status TEXT, minutes_before INTEGER, full_10 INTEGER, rule TEXT, market_id TEXT, outcome TEXT,"
+           " contracts REAL, start_time TEXT")
 
 
 def export(src: Path = DB_PATH, dst: Path = OUTPUT) -> int:

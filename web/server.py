@@ -29,12 +29,15 @@ STAMP = Path("data/bets.db.stamp")  # updatedAt of the release asset we have
 MARKETS = Path("data/markets.db")
 REPO, ACCOUNT, ASSET = "johannsaada/prediction-market", "johannsaada", "bets.db.gz"
 REFRESH = 15 * 60
+LIVE = 5 * 60  # results of the open bets and scores (web/live.py)
+HIDDEN = {"market_id", "outcome", "contracts", "rule"}  # used by the live layer, not by the page
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/style.css": ("style.css", "text/css"),
           "/fonts/public-sans-latin.woff2": ("fonts/public-sans-latin.woff2", "font/woff2")}
 
 state = {"checked_at": None, "error": None}
 wanted = threading.Event()  # set by /api/refresh: check the release now
+live = {"results": {}, "scores": {}, "at": None, "error": None}
 cache = {"key": None, "body": None}
 lock = threading.Lock()
 
@@ -84,12 +87,33 @@ def refresh_loop() -> None:
         wanted.wait(30)
 
 
+def live_loop() -> None:
+    """Every LIVE by the wall clock: which open bets Polymarket resolved, and the score of each game."""
+    from web import live as layer
+    last = 0.0
+    while True:
+        if time.time() - last >= LIVE and DATA.exists():
+            try:
+                with lock:
+                    conn = connect()
+                try:
+                    found = layer.update(conn)
+                finally:
+                    conn.close()
+                live.update(found, error=None)
+            except Exception as e:  # no internet, an older bets.db without the live columns: keep what we have
+                live["error"] = f"{type(e).__name__}: {e}"[:300]
+            last = time.time()
+        time.sleep(20)
+
+
 def connect() -> sqlite3.Connection:
     return sqlite3.connect(f"file:{DATA.resolve().as_posix()}?mode=ro", uri=True)
 
 
 def meta() -> dict:
-    out = {"data_at": None, "checked_at": state["checked_at"], "error": state["error"]}
+    out = {"data_at": None, "checked_at": state["checked_at"], "error": state["error"], "live_at": live["at"],
+           "live_error": live["error"]}
     if DATA.exists():
         with lock:
             conn = connect()
@@ -103,16 +127,27 @@ def bets_body() -> bytes:
     """All bets in columns, gzipped; computed again only when data/bets.db changes."""
     if not DATA.exists():
         return gzip.compress(b'{"n": 0, "columns": {}, "values": {}}')
-    key = DATA.stat().st_mtime_ns
+    key = (DATA.stat().st_mtime_ns, live["at"])
     if cache["key"] != key:
         with lock:
             conn = connect()
             cur = conn.execute("SELECT * FROM bets ORDER BY id")
             names = [d[0] for d in cur.description]
-            rows = cur.fetchall()
+            rows = [list(r) for r in cur.fetchall()]
             conn.close()
+        # the live layer: bets Polymarket resolved since the last run, and the score of each game
+        ids, st, pnl = names.index("id"), names.index("status"), names.index("pnl")
+        results, scores = live["results"], live["scores"]
+        for row in rows:
+            found = results.get(row[ids])
+            if found and row[st] == "en cours":
+                row[st], row[pnl] = found["status"], found["pnl"]
+            row.append(scores.get(row[ids]))
+        names = names + ["score"]
         columns, values = {}, {}
         for i, name in enumerate(names):
+            if name in HIDDEN:
+                continue
             col = [r[i] for r in rows]
             if any(isinstance(v, str) for v in col):
                 uniq = sorted({v for v in col if v is not None})
@@ -164,6 +199,7 @@ def serve(port: int = PORT, auto_refresh: bool = True) -> ThreadingHTTPServer:
     server = ThreadingHTTPServer((HOST, port), Handler)
     if auto_refresh:
         threading.Thread(target=refresh_loop, daemon=True).start()
+        threading.Thread(target=live_loop, daemon=True).start()
     return server
 
 

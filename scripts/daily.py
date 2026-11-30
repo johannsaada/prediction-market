@@ -8,7 +8,7 @@ Usage: python -m scripts.daily morning|evening|late|extra
   evening (16:00 UTC): refresh markets, record the outsider snapshot, take
                        tonight's v4, v7, v9, v9.6 and v9.7 picks, the first v8 late run,
                        rebuild the HTML.
-  late (every hour): v8 picks on the games starting within 75 minutes.
+  late (every hour): v8 picks on the games starting within 75 minutes, then settle the bets whose market resolved.
   extra (by hand): only the bets of versions started after the evening run (see STEPS).
 """
 
@@ -22,8 +22,8 @@ STEPS = {
     "morning": [("sports_report", "sport"), ("outsider_report", "outsiders"), ("ranking", None), ("bilan_sports", None), ("clv", None),
                 ("report_html", None), ("export_predictions", None)],
     "evening": [("collect_markets", None), ("snapshot_tonight", None), ("sports_predict", None),
-                ("sports_predict --late", None), ("report_html", None), ("export_predictions", None)],
-    "late": [("sports_predict --late", None)],
+                ("sports_predict --late", None), ("settle", None), ("report_html", None), ("export_predictions", None)],
+    "late": [("sports_predict --late", None), ("settle", None)],
     # new versions started after tonight's evening run: only their bets, at the current prices
     "extra": [("sports_predict --only=sports_v96,sports_v97", None), ("report_html", None)],
 }

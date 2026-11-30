@@ -59,3 +59,24 @@ def test_band_edges_and_sports():
         ["0-10 c", "0-10 c", "10-30 c", "30-50 c", "50-70 c", "70 c et plus", "70 c et plus"]
     assert [sport(x) for x in ("nba", "cbb", "cwbb", "nfl", "cfb", "nhl", "ucl")] == \
         ["Basket", "Basket", "Basket", "Football US", "Football US", "Hockey", "Foot"]
+
+
+def test_match_title_from_any_market_of_the_game():
+    conn = db(("sports_v4", 0.60, "closed", 1.0, None, 0.60, "nba-mia-cle-2026-11-29"),
+              ("sports_v4", 0.60, "closed", 1.0, None, 0.60, "nba-mia-cle-2026-11-29-more-markets"))
+    conn.execute("UPDATE paper_positions SET question = 'Spread: Cavaliers (-2.5) -> Heat' WHERE id = 1")
+    conn.execute("UPDATE paper_positions SET question = 'Heat Team Total -> Over' WHERE id = 2")
+    conn.execute("INSERT INTO markets (market_id, source, question, event_slug, collected_at)"
+                 " VALUES ('x', 'polymarket', 'Heat vs. Cavaliers', 'nba-mia-cle-2026-11-29', 'now')")
+    bets = load_bets(conn)
+    assert [(b["match"], b["market"]) for b in bets] == [
+        ("Heat vs. Cavaliers", "Spread: Cavaliers (-2.5) -> Heat"), ("Heat vs. Cavaliers", "Heat Team Total -> Over")]
+
+
+def test_soccer_titles_are_unwrapped():
+    conn = db(("sports_v4", 0.60, "closed", 1.0, None, 0.60, "epl-eve-liv-2026-11-29"))
+    conn.execute("UPDATE paper_positions SET question = 'Will Everton FC win on 2026-11-29? -> No'")
+    for q in ("Everton FC to score first vs. Liverpool FC?", "Will Everton FC vs. Liverpool FC end in a draw?"):
+        conn.execute("INSERT INTO markets (market_id, source, question, event_slug, collected_at)"
+                     " VALUES (?, 'polymarket', ?, 'epl-eve-liv-2026-11-29', 'now')", (q, q))
+    assert load_bets(conn)[0]["match"] == "Everton FC vs. Liverpool FC"
