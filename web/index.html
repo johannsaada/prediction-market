@@ -61,8 +61,19 @@
 
     <section class="filters" aria-label="Filtres">
       <div class="chips" id="versions" role="group" aria-label="Versions"></div>
-      <div class="seg" id="period" role="group" aria-label="Période"></div>
-      <span class="dates" id="dates" hidden><label>Du <select id="from"></select></label><label>au <select id="to"></select></label></span>
+      <div class="rp" id="rp">
+        <button type="button" class="rp-step" id="rp-prev" aria-label="Période précédente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+        <button type="button" class="rp-btn" id="rp-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="rp-pop">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+          <span id="rp-name"></span><span class="rp-dates" id="rp-dates"></span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+        <button type="button" class="rp-step" id="rp-next" aria-label="Période suivante"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+        <div class="rp-pop" id="rp-pop" role="dialog" aria-label="Choisir la période" hidden>
+          <div class="rp-presets" id="rp-presets"></div>
+          <div class="rp-cal"><p class="rp-hint" id="rp-hint"></p><div class="rp-months" id="rp-months"></div></div>
+        </div>
+      </div>
       <div class="seg" id="sports" role="group" aria-label="Sport"></div>
       <button type="button" class="btn ghost sm" id="more" aria-expanded="false" aria-controls="more-panel">Plus de filtres<span id="more-count"></span></button>
       <button type="button" class="btn text sm" id="clear">Tout effacer</button>

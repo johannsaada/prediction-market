@@ -132,12 +132,10 @@ function buildControls() {
   S.versions = S.versions.filter((v) => versions.includes(v));
   $("versions").innerHTML = versions.map((v) =>
     `<button type="button" data-v="${esc(v)}" aria-pressed="${S.versions.includes(v)}" style="--vc:${vcol(v)}"><i></i>${esc(v)}</button>`).join("");
-  seg($("period"), [["1", "Dernière nuit"], ["7", "7 nuits"], ["30", "30 nuits"], ["all", "Tout"], ["custom", "Choisir les dates"]], S.period);
+  showRange();
   const sports = (D.values.sport || []).slice().sort((a, b) => SPORT_ORDER.indexOf(a) - SPORT_ORDER.indexOf(b));
   seg($("sports"), [["", "Tous sports"], ...sports.map((s) => [s, s])], S.sport);
   const nights = D.values.night || [];
-  options($("from"), nights.map((n) => [n, nightLabel(n)]), "le début", S.from);
-  options($("to"), nights.map((n) => [n, nightLabel(n)]), "aujourd'hui", S.to);
   options($("league"), [...leagueNames].sort((a, b) => a[1].localeCompare(b[1], "fr")), "Toutes", S.league);
   options($("type"), (D.values.market_type || []).map((t) => [t, typeLabel(t)]).sort((a, b) => a[1].localeCompare(b[1], "fr")), "Tous", S.type);
   options($("band"), (D.values.band || []).map((b) => [b, b]), "Toutes", S.band);
@@ -164,9 +162,8 @@ function save() {
 function nightRange() {
   const nights = D.values.night || [];
   const last = nights.length - 1;
-  if (S.period === "1") return [last, last];
-  if (S.period === "7") return [Math.max(0, last - 6), last];
-  if (S.period === "30") return [Math.max(0, last - 29), last];
+  const preset = PRESETS.find(([k]) => k === S.period);
+  if (preset && preset[2]) return [Math.max(0, last - preset[2] + 1), last];
   if (S.period === "custom") return [S.from ? nights.indexOf(S.from) : 0, S.to ? nights.indexOf(S.to) : last];
   return [0, last];
 }
@@ -216,8 +213,7 @@ function render() {
   classify();
   document.body.dataset.view = view;
   // "Ce soir" shows one night, so the period does not apply there
-  $("period").hidden = view === "soir";
-  $("dates").hidden = view === "soir" || S.period !== "custom";
+  $("rp").hidden = view === "soir";
   if (view === "soir") { $("kpis").hidden = true; renderSoir(); return; }
   $("kpis").hidden = false;
   const match = matcher();
@@ -706,6 +702,99 @@ function figures(r) {
     + `<td class="num">${r.open ? N0.format(r.open) : "0"}</td>`;
 }
 
+/* ---------- period picker (as in Datadog: shortcuts, a calendar, arrows to move the range) ---------- */
+// [key, name, number of last nights with bets]; "all" and "custom" have no count
+const PRESETS = [["1", "Dernière nuit", 1], ["3", "3 dernières nuits", 3], ["7", "7 dernières nuits", 7], ["14", "14 dernières nuits", 14],
+  ["30", "30 dernières nuits", 30], ["all", "Depuis le début", 0]];
+const WEEKDAYS = ["lu", "ma", "me", "je", "ve", "sa", "di"];
+const monthFmt = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
+let pick = null;  // first night clicked in the calendar, waiting for the second
+
+function showRange() {
+  if (!D || !D.n) return;
+  const nights = D.values.night, [lo, hi] = nightRange(), last = nights.length - 1;
+  const preset = PRESETS.find(([k]) => k === S.period);
+  $("rp-name").textContent = preset ? preset[1] : `${hi - lo + 1} nuit${hi > lo ? "s" : ""}`;
+  $("rp-dates").textContent = lo === hi ? nightLabel(nights[lo]) : `${nightLabel(nights[lo])} – ${nightLabel(nights[hi])}`;
+  $("rp-prev").disabled = lo <= 0;
+  $("rp-next").disabled = hi >= last;
+  if (!$("rp-pop").hidden) drawPicker();
+}
+
+function drawPicker(hover = null) {
+  const nights = D.values.night, [lo, hi] = nightRange();
+  $("rp-presets").innerHTML = PRESETS.map(([k, name]) =>
+    `<button type="button" data-preset="${k}" aria-pressed="${S.period === k}">${esc(name)}</button>`).join("");
+  $("rp-hint").textContent = pick == null ? "Clique la première nuit, puis la dernière." : `Du ${nightLabel(nights[pick])} : clique la dernière nuit.`;
+  const index = new Map(nights.map((n, k) => [n, k]));
+  // the band shown: the chosen range, or the range being picked
+  const [a, b] = pick == null ? [lo, hi] : [Math.min(pick, hover ?? pick), Math.max(pick, hover ?? pick)];
+  const first = new Date(nights[0] + "T12:00:00Z"), end = new Date(nights.at(-1) + "T12:00:00Z");
+  let html = "";
+  for (let m = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), 1, 12)); m <= end;
+    m = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 1, 12))) {
+    const pad = (m.getUTCDay() + 6) % 7, days = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 0)).getUTCDate();
+    let cells = "<span></span>".repeat(pad);
+    for (let d = 1; d <= days; d++) {
+      const day = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth(), d, 12)).toISOString().slice(0, 10);
+      const k = index.get(day);
+      if (k == null) { cells += `<span class="off">${d}</span>`; continue; }
+      const cls = [k >= a && k <= b ? "in" : "", k === a ? "start" : "", k === b ? "end" : ""].filter(Boolean).join(" ");
+      cells += `<button type="button" data-k="${k}" class="${cls}" aria-label="${esc(longDay.format(new Date(day + "T12:00:00Z")))}" aria-pressed="${k >= a && k <= b}">${d}</button>`;
+    }
+    html += `<div class="rp-month"><div class="rp-mname">${esc(monthFmt.format(m))}</div><div class="rp-grid">`
+      + WEEKDAYS.map((w) => `<span class="wd">${w}</span>`).join("") + cells + "</div></div>";
+  }
+  $("rp-months").innerHTML = html;
+}
+
+function openPicker(show) {
+  $("rp-pop").hidden = !show;
+  $("rp-btn").setAttribute("aria-expanded", String(show));
+  pick = null;
+  if (show) drawPicker();
+}
+
+function setRange(lo, hi) {
+  const nights = D.values.night;
+  S.period = "custom"; S.from = nights[lo]; S.to = nights[hi]; S.page = 0;
+  buildControls();
+  render();
+}
+
+$("rp-btn").addEventListener("click", () => openPicker($("rp-pop").hidden));
+$("rp-presets").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-preset]");
+  if (!b) return;
+  S.period = b.dataset.preset; S.from = ""; S.to = ""; S.page = 0;
+  openPicker(false);
+  buildControls();
+  render();
+});
+$("rp-months").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-k]");
+  if (!b) return;
+  const k = +b.dataset.k;
+  if (pick == null) { pick = k; drawPicker(k); return; }
+  const lo = Math.min(pick, k), hi = Math.max(pick, k);
+  openPicker(false);
+  setRange(lo, hi);
+});
+$("rp-months").addEventListener("pointerover", (e) => {
+  const b = e.target.closest("[data-k]");
+  if (b && pick != null) drawPicker(+b.dataset.k);
+});
+// the arrows move the range by its own length: 7 nights back, 7 nights forward
+for (const [id, dir] of [["rp-prev", -1], ["rp-next", 1]]) {
+  $(id).addEventListener("click", () => {
+    const [lo, hi] = nightRange(), len = hi - lo + 1, last = D.values.night.length - 1;
+    const nlo = Math.max(0, Math.min(last - len + 1, lo + dir * len));
+    setRange(nlo, Math.min(last, nlo + len - 1));
+  });
+}
+document.addEventListener("pointerdown", (e) => { if (!$("rp-pop").hidden && !e.target.closest("#rp")) openPicker(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("rp-pop").hidden) { openPicker(false); $("rp-btn").focus(); } });
+
 /* ---------- views and events ---------- */
 function currentView() {
   const v = location.hash.slice(1);
@@ -741,22 +830,11 @@ $("versions").addEventListener("click", (e) => {
   S.page = 0;
   render();
 });
-onSeg("period", (v) => {
-  S.period = v;
-  if (v !== "custom") { S.from = ""; S.to = ""; return; }
-  // start from the last 7 nights; the two lists then move either end
-  const nights = D.values.night || [];
-  if (!S.from) S.from = nights[Math.max(0, nights.length - 7)] || "";
-  if (!S.to) S.to = nights.at(-1) || "";
-});
 onSeg("sports", (v) => { S.sport = v; });
 onSeg("pp-side", (v) => { S.ppSide = v; });
 onSeg("pp-depth", (v) => { S.ppDepth = +v; });
 for (const [id, key] of [["league", "league"], ["type", "type"], ["band", "band"], ["delay", "delay"], ["g1", "g1"], ["g2", "g2"], ["status-filter", "status"], ["pp-sort", "ppSort"]]) {
   $(id).addEventListener("change", (e) => { S[key] = e.target.value; S.page = 0; if (key === "g1" || key === "g2") S.sort = null; buildControls(); render(); });
-}
-for (const id of ["from", "to"]) {
-  $(id).addEventListener("change", (e) => { S[id] = e.target.value; S.period = "custom"; buildControls(); render(); });
 }
 $("pp-min").addEventListener("change", (e) => { S.ppMin = +e.target.value; render(); });
 $("more").addEventListener("click", () => {

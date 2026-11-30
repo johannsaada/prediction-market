@@ -93,7 +93,43 @@ label select, label input { color: var(--text); font-size: 14px; }
               cursor: pointer; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
 .seg button:hover { color: var(--text); }
 .seg button[aria-pressed="true"] { background: var(--select); color: var(--bg); font-weight: 600; }
-.dates { display: inline-flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+/* period picker */
+.rp { position: relative; display: inline-flex; align-items: center; height: 36px; border: 1px solid var(--border-strong);
+      border-radius: 10px; background: var(--surface); }
+.rp-btn, .rp-step { display: inline-flex; align-items: center; height: 100%; border: 0; background: none; cursor: pointer; color: var(--text);
+                    transition: background-color 150ms var(--ease); }
+.rp-btn { gap: 8px; padding: 0 12px; font-size: 13px; font-weight: 600; border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+.rp-btn > svg { width: 16px; height: 16px; color: var(--muted); flex: none; }
+.rp-btn .chev { width: 14px; height: 14px; }
+.rp-dates { color: var(--muted); font-weight: 500; }
+.rp-step { width: 34px; justify-content: center; color: var(--muted); border-radius: 9px; }
+.rp-step svg { width: 16px; height: 16px; }
+.rp-btn:hover, .rp-step:hover:not(:disabled) { background: var(--raised); color: var(--text); }
+.rp-step:disabled { opacity: .35; cursor: default; }
+.rp-pop { position: absolute; z-index: 20; top: calc(100% + 8px); left: 0; display: grid; grid-template-columns: 190px auto;
+          background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r); box-shadow: 0 18px 48px rgba(0, 0, 0, .55);
+          animation: enter 160ms var(--ease); }
+.rp-presets { display: grid; align-content: start; gap: 2px; padding: 10px; border-right: 1px solid var(--border); }
+.rp-presets button { height: 36px; padding: 0 12px; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); text-align: left;
+                     font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.rp-presets button:hover { background: var(--raised); color: var(--text); }
+.rp-presets button[aria-pressed="true"] { background: var(--raised); color: var(--text); font-weight: 600; }
+.rp-cal { padding: 14px 16px 16px; }
+.rp-hint { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
+.rp-months { display: flex; gap: 24px; flex-wrap: wrap; }
+.rp-mname { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.rp-mname::first-letter { text-transform: uppercase; }
+.rp-grid { display: grid; grid-template-columns: repeat(7, 36px); grid-auto-rows: 34px; }
+.rp-grid > * { display: grid; place-items: center; font-size: 13px; }
+.rp-grid .wd { font-size: 11px; color: var(--faint); }
+.rp-grid .off { color: var(--faint); opacity: .45; }
+.rp-grid button { border: 0; background: none; color: var(--text); cursor: pointer; font-variant-numeric: tabular-nums; }
+.rp-grid button:hover { background: var(--hover); border-radius: 8px; }
+.rp-grid button.in { background: var(--raised); border-radius: 0; }
+.rp-grid button.start { border-radius: 8px 0 0 8px; }
+.rp-grid button.end { border-radius: 0 8px 8px 0; }
+.rp-grid button.start.end { border-radius: 8px; }
+.rp-grid button.start, .rp-grid button.end { background: var(--select); color: var(--bg); font-weight: 700; }
 .more { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 12px 20px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--r);
         background: var(--surface); }
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-bottom: 14px; }
@@ -307,6 +343,13 @@ table.bets th { background: var(--raised); position: static; }
   .mrow-main { grid-template-columns: minmax(0, 1fr) auto 20px; gap: 10px; }
   .mrow-main .mdate, .mrow-main .mcount { display: none; }
   input[type="search"] { width: 100%; }
+  .rp { width: 100%; }
+  .rp-btn { flex: 1; min-width: 0; }
+  .rp-dates { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rp-pop { position: fixed; left: 12px; right: 12px; top: calc(70px + env(safe-area-inset-top)); grid-template-columns: 1fr;
+            max-height: calc(100svh - 170px); overflow: auto; }
+  .rp-presets { grid-template-columns: 1fr 1fr; border-right: 0; border-bottom: 1px solid var(--border); }
+  .rp-grid { grid-template-columns: repeat(7, minmax(36px, 1fr)); grid-auto-rows: 40px; }
   .bar-row { grid-template-columns: minmax(0, 1fr) 70px 104px; }
 }
 @media (pointer: coarse) {
