@@ -56,13 +56,12 @@
     <section class="filters" aria-label="Filtres">
       <div class="chips" id="versions" role="group" aria-label="Versions"></div>
       <div class="seg" id="period" role="group" aria-label="Période"></div>
+      <span class="dates" id="dates" hidden><label>Du <select id="from"></select></label><label>au <select id="to"></select></label></span>
       <div class="seg" id="sports" role="group" aria-label="Sport"></div>
       <button type="button" class="btn ghost sm" id="more" aria-expanded="false" aria-controls="more-panel">Plus de filtres<span id="more-count"></span></button>
       <button type="button" class="btn text sm" id="clear">Tout effacer</button>
     </section>
     <section class="more" id="more-panel" hidden aria-label="Autres filtres">
-      <label>Du <select id="from"></select></label>
-      <label>au <select id="to"></select></label>
       <label>Ligue <select id="league"></select></label>
       <label>Type de pari <select id="type"></select></label>
       <label>Prix <select id="band"></select></label>

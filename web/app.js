@@ -127,7 +127,7 @@ function buildControls() {
   S.versions = S.versions.filter((v) => versions.includes(v));
   $("versions").innerHTML = versions.map((v) =>
     `<button type="button" data-v="${esc(v)}" aria-pressed="${S.versions.includes(v)}" style="--vc:${vcol(v)}"><i></i>${esc(v)}</button>`).join("");
-  seg($("period"), [["7", "7 nuits"], ["30", "30 nuits"], ["all", "Tout"], ...(S.period === "custom" ? [["custom", "Choisie"]] : [])], S.period);
+  seg($("period"), [["1", "Dernière nuit"], ["7", "7 nuits"], ["30", "30 nuits"], ["all", "Tout"], ["custom", "Choisir les dates"]], S.period);
   const sports = (D.values.sport || []).slice().sort((a, b) => SPORT_ORDER.indexOf(a) - SPORT_ORDER.indexOf(b));
   seg($("sports"), [["", "Tous sports"], ...sports.map((s) => [s, s])], S.sport);
   const nights = D.values.night || [];
@@ -146,7 +146,7 @@ function buildControls() {
   options($("pp-sort"), [["z", "Fiabilité"], ["pnl", "Gain ou perte"], ["ret", "% du misé"]], null, S.ppSort);
   $("same").checked = S.same;
   $("search").value = S.search;
-  const extra = ["league", "type", "band", "delay"].filter((k) => S[k]).length + (S.period === "custom" ? 1 : 0);
+  const extra = ["league", "type", "band", "delay"].filter((k) => S[k]).length;
   $("more-count").textContent = extra ? ` · ${extra}` : "";
 }
 
@@ -159,6 +159,7 @@ function save() {
 function nightRange() {
   const nights = D.values.night || [];
   const last = nights.length - 1;
+  if (S.period === "1") return [last, last];
   if (S.period === "7") return [Math.max(0, last - 6), last];
   if (S.period === "30") return [Math.max(0, last - 29), last];
   if (S.period === "custom") return [S.from ? nights.indexOf(S.from) : 0, S.to ? nights.indexOf(S.to) : last];
@@ -211,6 +212,7 @@ function render() {
   document.body.dataset.view = view;
   // "Ce soir" shows one night, so the period does not apply there
   $("period").hidden = view === "soir";
+  $("dates").hidden = view === "soir" || S.period !== "custom";
   if (view === "soir") { $("kpis").hidden = true; renderSoir(); return; }
   $("kpis").hidden = false;
   const match = matcher();
@@ -734,7 +736,14 @@ $("versions").addEventListener("click", (e) => {
   S.page = 0;
   render();
 });
-onSeg("period", (v) => { S.period = v; if (v !== "custom") { S.from = ""; S.to = ""; } });
+onSeg("period", (v) => {
+  S.period = v;
+  if (v !== "custom") { S.from = ""; S.to = ""; return; }
+  // start from the last 7 nights; the two lists then move either end
+  const nights = D.values.night || [];
+  if (!S.from) S.from = nights[Math.max(0, nights.length - 7)] || "";
+  if (!S.to) S.to = nights.at(-1) || "";
+});
 onSeg("sports", (v) => { S.sport = v; });
 onSeg("pp-side", (v) => { S.ppSide = v; });
 onSeg("pp-depth", (v) => { S.ppDepth = +v; });
@@ -742,7 +751,7 @@ for (const [id, key] of [["league", "league"], ["type", "type"], ["band", "band"
   $(id).addEventListener("change", (e) => { S[key] = e.target.value; S.page = 0; if (key === "g1" || key === "g2") S.sort = null; buildControls(); render(); });
 }
 for (const id of ["from", "to"]) {
-  $(id).addEventListener("change", (e) => { S[id] = e.target.value; S.period = S.from || S.to ? "custom" : "all"; buildControls(); render(); });
+  $(id).addEventListener("change", (e) => { S[id] = e.target.value; S.period = "custom"; buildControls(); render(); });
 }
 $("pp-min").addEventListener("change", (e) => { S.ppMin = +e.target.value; render(); });
 $("more").addEventListener("click", () => {
