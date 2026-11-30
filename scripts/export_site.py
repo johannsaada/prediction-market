@@ -2,7 +2,8 @@
 
 The page reads /data/meta.json and /data/bets.json instead of the local server's /api/meta and /api/bets;
 web/cloud/functions/_middleware.js asks for the password and serves data/bets.json.gz as /data/bets.json.
-The live layer (web/live.py) runs here once, so the scores of the games are those of the run.
+The live layer (web/live.py) runs here once; the page then follows the scores (ESPN) and the open bets
+(Polymarket) by itself, from the plan it writes.
 Usage: python -m scripts.export_site <bets.db> <out dir>
 """
 
@@ -40,7 +41,10 @@ def build(db: Path, out: Path, live: bool = True) -> dict:
         data_at = conn.execute("SELECT value FROM meta WHERE key = 'data_at'").fetchone()[0]
     finally:
         conn.close()
-    body = json.dumps(encode(names, rows, found["results"], found["scores"]), separators=(",", ":"))
+    data = encode(names, rows, found["results"], found["scores"])
+    # the games and open bets the phone follows by itself between two runs (web/app.js, followLive)
+    data["live"] = found.get("plan") or {"events": [], "open": []}
+    body = json.dumps(data, separators=(",", ":"))
     (out / "data" / "bets.json.gz").write_bytes(gzip.compress(body.encode(), 9))
     meta = {"data_at": data_at, "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "error": None,
             "live_at": found["at"], "live_error": error}

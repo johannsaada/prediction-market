@@ -67,7 +67,7 @@ const API = ONLINE ? { meta: "/data/meta.json", bets: "/data/bets.json" } : { me
 const getJSON = (url) => fetch(url, { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
 
 let D = null;          // { n, columns, values }
-let dataAt = null, liveAt = null;
+let dataAt = null, liveAt = null, lastMeta = null;
 let leagueNames = new Map();
 const open = new Set();  // matches unfolded on screen
 const S = Object.assign({
@@ -93,6 +93,8 @@ async function load() {
   D = bets;
   dataAt = meta.data_at;
   liveAt = meta.live_at;
+  followedAt = null;
+  rowOf = new Map((D.columns.id || []).map((id, i) => [id, i]));
   leagueNames = new Map();
   if (D.n) {
     for (let i = 0; i < D.n; i++) leagueNames.set(val("league", i), val("league_name", i));
@@ -104,15 +106,20 @@ async function load() {
   showFresh(meta);
   buildControls();
   render();
+  follow();
 }
 
 function showFresh(meta) {
+  lastMeta = meta;
   const box = $("status");
   if (!meta.data_at) { $("fresh").textContent = "Aucune donnée"; return; }
   const at = new Date(meta.data_at);
   const old = Date.now() - at.getTime() > 2 * 3600 * 1000;
-  const live = meta.live_at ? `Direct à ${hourFmt.format(new Date(meta.live_at))}` : "Pas de direct";
+  // online, the phone's own look at ESPN and Polymarket (follow) is newer than the run's
+  const liveTime = followedAt && (!meta.live_at || followedAt > meta.live_at) ? followedAt : meta.live_at;
+  const live = liveTime ? `Direct à ${hourFmt.format(new Date(liveTime))}` : "Pas de direct";
   $("fresh").innerHTML = `<b>${live}</b><br>Données du ${esc(stampFmt.format(at))}${meta.error ? "<br>mise à jour impossible" : ""}`;
+  $("fresh-top").textContent = `${live} · données du ${stampFmt.format(at)}`;
   box.classList.toggle("stale", old || !!meta.error);
   box.title = meta.error || meta.live_error || "";
 }
@@ -565,7 +572,7 @@ for (let a = 0; a < PP_DIMS.length; a++) for (let b = a + 1; b < PP_DIMS.length;
 let ppCache = { key: null, list: null };
 
 function segments(rows) {
-  const key = JSON.stringify([D.n, liveAt, S.versions, S.period, S.from, S.to, S.sport, S.league, S.type, S.band, S.delay, S.ppDepth]);
+  const key = JSON.stringify([D.n, liveAt, followedAt, S.versions, S.period, S.from, S.to, S.sport, S.league, S.type, S.band, S.delay, S.ppDepth]);
   if (ppCache.key === key) return ppCache.list;
   const combos = [...PP_DIMS.map((d) => [d]), ...(S.ppDepth === 2 ? PP_PAIRS : [])];
   const cols = combos.map((c) => c.map((d) => col(d)));
@@ -700,6 +707,123 @@ function figures(r) {
     + `<td class="num ${has ? tone(r.edge) : ""}">${has ? points(r.edge) : "—"}</td><td class="num">${plain$(r.stake)}</td>`
     + `<td class="num key ${has ? tone(r.pnl) : ""}">${has ? money(r.pnl) : "—"}</td><td class="num ${has ? tone(r.ret) : ""}">${has ? spct(r.ret) : "—"}</td>`
     + `<td class="num">${r.open ? N0.format(r.open) : "0"}</td>`;
+}
+
+/* ---------- online: the phone follows the games and the open bets by itself ---------- */
+// Between two runs (about an hour) the page asks ESPN for the score of its games and Polymarket for the open
+// bets whose game has started, every FOLLOW_EVERY while it is on screen. Same rules as web/live.py
+// (score_text, resolve): the next run settles the same bets in the database.
+const FOLLOW_EVERY = 2 * 60 * 1000;
+const ESPN = "/x/espn";  // through the site (web/cloud/functions/_middleware.js): browsers may block espn.com
+const GAMMA = "https://gamma-api.polymarket.com/markets";
+const GROUPS = { cbb: "50", cwbb: "50", cfb: "80" };  // as app/sports/espn.scoreboard: all teams, not only the ranked ones
+let followedAt = null, following = false, rowOf = new Map();
+
+// a string column is coded into D.values: a new text gets the next code
+function setText(name, i, text) {
+  const vals = D.values[name] || (D.values[name] = []);
+  let c = vals.indexOf(text);
+  if (c < 0) c = vals.push(text) - 1;
+  D.columns[name][i] = c;
+}
+
+function scoreText(g, firstIsHome) {
+  const [a, b] = firstIsHome ? [g.home, g.away] : [g.away, g.home];
+  if (g.state === "pre") return "À venir";
+  if (g.state === "post") return a != null ? `Terminé · ${a}-${b}` : "Terminé";
+  return `En cours · ${g.detail || ""} · ${a}-${b}`.replace(" ·  · ", " · ");
+}
+
+async function pool(tasks, n = 6) {
+  const out = [];
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, tasks.length) }, async () => {
+    while (next < tasks.length) {
+      const k = next++;
+      try { out[k] = await tasks[k](); } catch { out[k] = null; }
+    }
+  }));
+  return out;
+}
+
+async function followScores(events) {
+  // one scoreboard per league and date: [league, ESPN path, event id, first is home, "YYYYMMDD,...", bet ids]
+  const boards = new Map();
+  for (const [league, path, , , dates] of events) for (const d of dates.split(",")) boards.set(`${league}|${d}`, [league, path, d]);
+  const keys = [...boards.keys()];
+  const found = await pool(keys.map((k) => async () => {
+    const [league, path, d] = boards.get(k);
+    const url = `${ESPN}/${path}/scoreboard?dates=${d}&limit=300${GROUPS[league] ? `&groups=${GROUPS[league]}` : ""}`;
+    const r = await fetch(url, { cache: "no-store" });
+    return r.ok ? (await r.json()).events || [] : [];
+  }));
+  const games = new Map();
+  for (const list of found) for (const e of list || []) {
+    const comp = e.competitions?.[0];
+    if (!comp) continue;
+    const side = (h) => comp.competitors.find((c) => c.homeAway === h)?.score ?? null;
+    games.set(String(e.id), { state: comp.status?.type?.state, detail: comp.status?.type?.shortDetail, home: side("home"), away: side("away") });
+  }
+  let n = 0;
+  for (const [, , id, firstIsHome, , bets] of events) {
+    const g = games.get(String(id));
+    if (!g) continue;
+    const text = scoreText(g, firstIsHome);
+    for (const bet of bets) { const i = rowOf.get(bet); if (i != null) { setText("score", i, text); n++; } }
+  }
+  return n;
+}
+
+async function followBets(open) {
+  // [bet id, market id, outcome, contracts, stake, rule, start]: only a game that has started can resolve
+  const now = Date.now();
+  const due = open.filter((b) => b[6] && new Date(b[6]).getTime() <= now);
+  const ids = [...new Set(due.map((b) => b[1]))];
+  const batches = [];
+  for (let k = 0; k < ids.length; k += 50) batches.push(ids.slice(k, k + 50));
+  const found = await pool(batches.map((part) => async () => {
+    const r = await fetch(`${GAMMA}?closed=true&limit=100&${part.map((x) => `id=${encodeURIComponent(x)}`).join("&")}`, { cache: "no-store" });
+    return r.ok ? r.json() : [];
+  }));
+  const markets = new Map();
+  for (const list of found) for (const m of list || []) markets.set(String(m.id), m);
+  const settledNow = new Set();
+  for (const [id, market, outcome, contracts, stake, rule] of due) {
+    const m = markets.get(String(market));
+    let prices;
+    try { prices = typeof m?.outcomePrices === "string" ? JSON.parse(m.outcomePrices) : m?.outcomePrices; } catch { prices = null; }
+    if (!prices || prices.length !== 2) continue;
+    const final = { YES: +prices[0], NO: +prices[1] };
+    const payout = contracts * final[outcome], pnl = payout - stake;
+    const status = payout > 0.001 && payout < contracts - 0.001 ? "annulé" : rule || (pnl > 0 ? "gagné" : "perdu");
+    const i = rowOf.get(id);
+    if (i == null) continue;
+    setText("status", i, status);
+    D.columns.pnl[i] = pnl;
+    settledNow.add(id);
+  }
+  D.live.open = open.filter((b) => !settledNow.has(b[0]));
+  return settledNow.size;
+}
+
+async function follow() {
+  if (!ONLINE || following || !D || !D.live || document.hidden) return;
+  following = true;
+  try {
+    const [scores, bets] = await Promise.all([followScores(D.live.events || []), followBets(D.live.open || [])]);
+    followedAt = new Date().toISOString();
+    if (scores || bets) render();
+    if (lastMeta) showFresh(lastMeta);
+  } finally {
+    following = false;
+  }
+}
+if (ONLINE) {
+  setInterval(follow, FOLLOW_EVERY);
+  // back on the phone after a while: look at once
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && (!followedAt || Date.now() - new Date(followedAt) > 60 * 1000)) follow();
+  });
 }
 
 /* ---------- period picker (as in Datadog: shortcuts, a calendar, arrows to move the range) ---------- */

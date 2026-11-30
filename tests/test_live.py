@@ -30,3 +30,12 @@ def test_old_games_and_unknown_leagues_have_no_score(monkeypatch):
     later = datetime(2026, 12, 3, tzinfo=timezone.utc)
     assert live.scores([BET], later, None) == {}
     assert live.scores([{**BET, "league": "xyz"}], datetime(2026, 11, 30, tzinfo=timezone.utc), None) == {}
+
+
+def test_plan_lists_each_game_once_and_the_open_bets(monkeypatch):
+    monkeypatch.setattr(live.espn, "scoreboard", lambda client, league, dates: [{**GAME, "espn_id": "401"}])
+    now = datetime(2026, 11, 30, 8, tzinfo=timezone.utc)
+    bets = [{**BET, "status": "en cours", "market_id": "m1"}, {**BET, "id": 8, "status": "gagné", "market_id": "m2"}]
+    plan = live.plan(bets, live.found_games(bets, now, None))
+    assert plan["events"] == [["nba", "basketball/nba", "401", False, "20261129", [7, 8]]]
+    assert plan["open"] == [[7, "m1", "NO", 20.0, 10.0, None, "2026-11-29T20:30:00Z"]]

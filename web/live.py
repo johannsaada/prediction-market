@@ -82,8 +82,9 @@ def espn_dates(start: datetime) -> list[str]:
     return sorted({(start - timedelta(hours=h)).strftime("%Y%m%d") for h in (0, 8)})
 
 
-def scores(bets: list[dict], now: datetime, client: httpx.Client) -> dict[int, str]:
-    """Bet id -> score, for the bets whose game started recently or starts soon."""
+def found_games(bets: list[dict], now: datetime, client: httpx.Client) -> list[tuple[dict, dict, bool, list[str]]]:
+    """(bet, ESPN game, first team of the title is ESPN home, ESPN dates) for the bets whose game started
+    recently or starts soon and that ESPN knows."""
     games, wanted = {}, defaultdict(set)
     recent = []
     for b in bets:
@@ -98,7 +99,7 @@ def scores(bets: list[dict], now: datetime, client: httpx.Client) -> dict[int, s
             games[league] = espn.scoreboard(client, league, sorted(dates))
         except httpx.HTTPError:
             games[league] = []
-    out, found = {}, {}
+    out, found = [], {}
     for b, start in recent:
         key = (b["league"], b["match"], b["start_time"])
         if key not in found:
@@ -106,8 +107,27 @@ def scores(bets: list[dict], now: datetime, client: httpx.Client) -> dict[int, s
             found[key] = find_game(first, second, b["start_time"], games.get(b["league"], [])) if second else None
         if found[key]:
             game, first_is_home = found[key]
-            out[b["id"]] = score_text(game, first_is_home)
+            out.append((b, game, first_is_home, espn_dates(start)))
     return out
+
+
+def scores(bets: list[dict], now: datetime, client: httpx.Client) -> dict[int, str]:
+    """Bet id -> score, for the bets whose game started recently or starts soon."""
+    return {b["id"]: score_text(game, home) for b, game, home, _ in found_games(bets, now, client)}
+
+
+def plan(bets: list[dict], found: list[tuple[dict, dict, bool, list[str]]]) -> dict:
+    """What a phone needs to follow the games and the open bets by itself (web/app.js, online):
+    the ESPN game of each group of bets, and the Polymarket market of each open bet."""
+    events = {}
+    for b, game, home, dates in found:
+        key = (b["league"], game["espn_id"])
+        if key not in events:
+            events[key] = [b["league"], espn.LEAGUES[b["league"]], game["espn_id"], home, ",".join(dates), []]
+        events[key][5].append(b["id"])
+    open_bets = [[b["id"], b["market_id"], b["outcome"], b["contracts"], b["stake"], b["rule"], b["start_time"]]
+                 for b in bets if b["status"] == "en cours"]
+    return {"events": list(events.values()), "open": open_bets}
 
 
 async def closed_markets(ids: list[str]) -> list[dict]:
@@ -116,7 +136,7 @@ async def closed_markets(ids: list[str]) -> list[dict]:
 
 
 def update(conn: sqlite3.Connection) -> dict:
-    """{"results": {bet id: {status, pnl}}, "scores": {bet id: text}, "at": time} for data/bets.db as it is now."""
+    """{"results": {bet id: {status, pnl}}, "scores": {bet id: text}, "at": time, "plan": see plan()} for data/bets.db now."""
     conn.row_factory = sqlite3.Row
     now = datetime.now(timezone.utc)
     since = (now - SCORE_WINDOW[0]).isoformat()
@@ -132,5 +152,8 @@ def update(conn: sqlite3.Connection) -> dict:
         if r:
             results[b["id"]] = r
     with httpx.Client(timeout=20) as client:
-        score = scores(bets, now, client)
-    return {"results": results, "scores": score, "at": now.isoformat(timespec="seconds")}
+        found = found_games(bets, now, client)
+    score = {b["id"]: score_text(game, home) for b, game, home, _ in found}
+    still_open = [{**b, "status": "en cours"} for b in pending if b["id"] not in results]
+    return {"results": results, "scores": score, "at": now.isoformat(timespec="seconds"),
+            "plan": plan(still_open, found)}

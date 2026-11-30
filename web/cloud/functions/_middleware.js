@@ -66,6 +66,16 @@ export async function onRequest({ request, env, next }) {
   const cookie = (request.headers.get("Cookie") || "").split(/;\s*/).find((c) => c.startsWith(`${COOKIE}=`));
   if (!cookie || !same(cookie.slice(COOKIE.length + 1), good)) return login(false);
 
+  // ESPN scoreboards for the page (browsers may block espn.com as a tracker): only that one kind of URL,
+  // kept 60 s by Cloudflare so that two phones do not ask twice
+  const espn = /^\/x\/espn\/([a-z0-9.-]+\/[a-z0-9.-]+)\/scoreboard$/.exec(url.pathname);
+  if (espn) {
+    const res = await fetch(`https://site.api.espn.com/apis/site/v2/sports/${espn[1]}/scoreboard${url.search}`,
+      { cf: { cacheTtl: 60, cacheEverything: true } });
+    return new Response(res.body, { status: res.status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+  }
+  if (url.pathname.startsWith("/x/")) return new Response("non", { status: 404 });
+
   // the bets are stored gzipped (one file under the 25 MiB limit for a long time): sent as they are
   if (url.pathname === "/data/bets.json") {
     const asset = await env.ASSETS.fetch(new URL("/data/bets.json.gz", url));
