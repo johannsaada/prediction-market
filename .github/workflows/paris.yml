@@ -112,6 +112,25 @@ jobs:
           for i in 1 2 3 4 5; do gh release upload db bets.db.gz --clobber && exit 0; sleep 30; done
           exit 1
 
+      # the site for the iPhone: Cloudflare Pages, behind a password (web/cloud/functions/_middleware.js);
+      # skipped until the secrets CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID and SITE_PASSWORD exist
+      - name: Publish the online site
+        if: always() && steps.upload.outcome == 'success'
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$SITE_PASSWORD" ]; then echo "no Cloudflare secrets: skipped"; exit 0; fi
+          [ -f bets.db ] || python -m scripts.export_bets bets.db
+          python -m scripts.export_site bets.db site_dist
+          cd web/cloud
+          W="npx --yes wrangler@4"
+          $W pages project create paris-resultats --production-branch=main 2>/dev/null || true
+          printf '%s' "$SITE_PASSWORD" | $W pages secret put SITE_PASSWORD --project-name=paris-resultats
+          $W pages deploy ../../site_dist --project-name=paris-resultats --branch=main --commit-dirty=true
+
       - name: Keep the database when the upload failed
         if: always() && steps.upload.outcome == 'failure'
         uses: actions/upload-artifact@v4

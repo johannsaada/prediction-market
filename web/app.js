@@ -61,6 +61,11 @@ function stored() {
   try { return JSON.parse(localStorage.getItem("filters2") || "{}"); } catch { return {}; }
 }
 
+// on this PC the local server answers /api/...; online (Cloudflare) the same answers are files written by each run
+const ONLINE = !["127.0.0.1", "localhost"].includes(location.hostname);
+const API = ONLINE ? { meta: "/data/meta.json", bets: "/data/bets.json" } : { meta: "/api/meta", bets: "/api/bets" };
+const getJSON = (url) => fetch(url, { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+
 let D = null;          // { n, columns, values }
 let dataAt = null, liveAt = null;
 let leagueNames = new Map();
@@ -84,7 +89,7 @@ function label(dim, value) {
 }
 
 async function load() {
-  const [meta, bets] = await Promise.all([fetch("/api/meta").then((r) => r.json()), fetch("/api/bets").then((r) => r.json())]);
+  const [meta, bets] = await Promise.all([getJSON(API.meta), getJSON(API.bets)]);
   D = bets;
   dataAt = meta.data_at;
   liveAt = meta.live_at;
@@ -819,12 +824,18 @@ document.addEventListener("pointermove", (e) => {
 });
 // asks the server to look for newer data now, then reloads once it has looked (or after 60 s)
 $("reload").addEventListener("click", async () => {
-  const b = $("reload"), before = (await fetch("/api/meta").then((r) => r.json())).checked_at;
+  const b = $("reload");
   b.disabled = true; b.textContent = "Mise à jour…";
+  if (ONLINE) {  // online, the runs publish the data: nothing to ask, just read it again
+    await load().catch(() => {});
+    b.disabled = false; b.textContent = "Recharger";
+    return;
+  }
+  const before = (await getJSON(API.meta)).checked_at;
   await fetch("/api/refresh");
   for (let k = 0; k < 30; k++) {
     await new Promise((ok) => setTimeout(ok, 2000));
-    const meta = await fetch("/api/meta").then((r) => r.json());
+    const meta = await getJSON(API.meta);
     if (meta.checked_at !== before) break;
   }
   b.disabled = false; b.textContent = "Recharger";
@@ -837,9 +848,12 @@ window.addEventListener("resize", () => { clearTimeout(resizing); resizing = set
 // new data: the server refreshes data/bets.db every 15 minutes and the live results every 5; the page looks every minute
 setInterval(async () => {
   try {
-    const meta = await fetch("/api/meta").then((r) => r.json());
+    const meta = await getJSON(API.meta);
     if (meta.data_at !== dataAt || meta.live_at !== liveAt) await load(); else showFresh(meta);
   } catch { /* server stopped: keep what is on screen */ }
 }, 60 * 1000);
 
-load().then(showView).catch(() => { $("finding").textContent = "Le serveur ne répond pas. Relance le site depuis le raccourci du bureau."; });
+load().then(showView).catch(() => {
+  $("finding").textContent = ONLINE ? "Les données ne se chargent pas. Vérifie la connexion, puis recharge la page."
+    : "Le serveur ne répond pas. Relance le site depuis le raccourci du bureau.";
+});

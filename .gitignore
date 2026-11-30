@@ -8,3 +8,4 @@ data/*
 *.db.gz
 reports.zip
 .taste-skill/
+site_dist/

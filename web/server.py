@@ -33,7 +33,9 @@ LIVE = 5 * 60  # results of the open bets and scores (web/live.py)
 HIDDEN = {"market_id", "outcome", "contracts", "rule"}  # used by the live layer, not by the page
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/style.css": ("style.css", "text/css"),
-          "/fonts/inter-latin.woff2": ("fonts/inter-latin.woff2", "font/woff2")}
+          "/fonts/inter-latin.woff2": ("fonts/inter-latin.woff2", "font/woff2"),
+          "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+          **{f"/icon-{n}.png": (f"icon-{n}.png", "image/png") for n in (180, 192, 512)}}
 
 state = {"checked_at": None, "error": None}
 wanted = threading.Event()  # set by /api/refresh: check the release now
@@ -123,39 +125,46 @@ def meta() -> dict:
     return out
 
 
+def encode(names: list[str], rows: list[list], results: dict, scores: dict) -> dict:
+    """The bets as the page reads them: the live layer applied, then one list per column, strings coded as
+    numbers into a sorted list of values. Shared by this server and the online site (scripts/export_site.py)."""
+    ids, st, pnl = names.index("id"), names.index("status"), names.index("pnl")
+    for row in rows:
+        found = results.get(row[ids])
+        if found and row[st] == "en cours":
+            row[st], row[pnl] = found["status"], found["pnl"]
+        row.append(scores.get(row[ids]))
+    names = names + ["score"]
+    columns, values = {}, {}
+    for i, name in enumerate(names):
+        if name in HIDDEN:
+            continue
+        col = [r[i] for r in rows]
+        if any(isinstance(v, str) for v in col):
+            uniq = sorted({v for v in col if v is not None})
+            code = {v: n for n, v in enumerate(uniq)}
+            values[name] = uniq
+            col = [None if v is None else code[v] for v in col]
+        columns[name] = col
+    return {"n": len(rows), "columns": columns, "values": values}
+
+
+def read_bets(conn: sqlite3.Connection) -> tuple[list[str], list[list]]:
+    cur = conn.execute("SELECT * FROM bets ORDER BY id")
+    return [d[0] for d in cur.description], [list(r) for r in cur.fetchall()]
+
+
 def bets_body() -> bytes:
-    """All bets in columns, gzipped; computed again only when data/bets.db changes."""
+    """All bets in columns, gzipped; computed again only when data/bets.db or the live layer changes."""
     if not DATA.exists():
         return gzip.compress(b'{"n": 0, "columns": {}, "values": {}}')
     key = (DATA.stat().st_mtime_ns, live["at"])
     if cache["key"] != key:
         with lock:
             conn = connect()
-            cur = conn.execute("SELECT * FROM bets ORDER BY id")
-            names = [d[0] for d in cur.description]
-            rows = [list(r) for r in cur.fetchall()]
+            names, rows = read_bets(conn)
             conn.close()
-        # the live layer: bets Polymarket resolved since the last run, and the score of each game
-        ids, st, pnl = names.index("id"), names.index("status"), names.index("pnl")
-        results, scores = live["results"], live["scores"]
-        for row in rows:
-            found = results.get(row[ids])
-            if found and row[st] == "en cours":
-                row[st], row[pnl] = found["status"], found["pnl"]
-            row.append(scores.get(row[ids]))
-        names = names + ["score"]
-        columns, values = {}, {}
-        for i, name in enumerate(names):
-            if name in HIDDEN:
-                continue
-            col = [r[i] for r in rows]
-            if any(isinstance(v, str) for v in col):
-                uniq = sorted({v for v in col if v is not None})
-                code = {v: n for n, v in enumerate(uniq)}
-                values[name] = uniq
-                col = [None if v is None else code[v] for v in col]
-            columns[name] = col
-        body = json.dumps({"n": len(rows), "columns": columns, "values": values}, separators=(",", ":"))
+        body = json.dumps(encode(names, rows, live["results"], live["scores"]), separators=(",", ":"))
         cache["key"], cache["body"] = key, gzip.compress(body.encode(), 5)
     return cache["body"]
 
