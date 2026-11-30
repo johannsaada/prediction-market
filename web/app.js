@@ -4,8 +4,10 @@
 "use strict";
 
 const COUNTED = new Set(["gagné", "perdu"]);
+const VIEWS = { soir: "Ce soir", versions: "Versions", pepites: "Pépites", matchs: "Matchs", tableau: "Tableau croisé" };
 const DIMS = {
   version: "Version", night: "Nuit", sport: "Sport", league: "Ligue", market_type: "Type de pari", band: "Tranche de prix",
+  delay: "Pris avant le match",
 };
 const TYPES = {
   moneyline: "Vainqueur", spreads: "Handicap", totals: "Total", team_totals: "Total d'une équipe",
@@ -21,8 +23,13 @@ const TYPES = {
   q1_spreads: "Handicap 1er quart", q2_spreads: "Handicap 2e quart", q3_spreads: "Handicap 3e quart", q4_spreads: "Handicap 4e quart",
   q1_moneyline: "Vainqueur 1er quart", q2_moneyline: "Vainqueur 2e quart", q3_moneyline: "Vainqueur 3e quart", q4_moneyline: "Vainqueur 4e quart",
 };
-const PAGE = 100;
-const FEW = 30;  // under this many bets, a band's edge is noise: shown in grey
+// how long before the game the bet was taken (minutes_before), in the order shown
+const DELAYS = [[60, "moins d'1 h"], [180, "1 à 3 h"], [360, "3 à 6 h"], [Infinity, "6 h et plus"]];
+// one colour per version, never green or red (those are the gain and the loss); v4 is the reference, dashed
+const VCOL = { v4: "#94a3b8", v7: "#a78bfa", v8: "#38bdf8", v9: "#f472b6", "v9.6": "#fb923c", "v9.7": "#e8e26a" };
+const SPORT_ORDER = ["Basket", "Foot", "Football US", "Hockey"];
+const MATCH_PAGE = 40;
+const FEW = 30;  // under this many bets, a result is noise: shown in grey
 const MINUS = "−";
 
 const $ = (id) => document.getElementById(id);
@@ -37,17 +44,32 @@ const cents = (v) => `${N1.format(v * 100)} c`;
 const points = (v) => sign(Math.round(v * 1000) === 0 ? 0 : v, `${N1.format(Math.abs(v) * 100)} pt`);
 const tone = (v) => (Math.abs(v) < 0.005 ? "" : v > 0 ? "pos" : "neg");
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const TZ = "Asia/Jerusalem";
 const dayFmt = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
-const stampFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: "Asia/Jerusalem", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const longDay = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+const stampFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: TZ, day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const hourFmt = new Intl.DateTimeFormat("fr-FR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
 const nightLabel = (n) => dayFmt.format(new Date(n + "T12:00:00Z"));
-const typeLabel = (t) => TYPES[t] || t.replaceAll("_", " ");
+const typeLabel = (t) => TYPES[t] || String(t).replaceAll("_", " ");
+const vcol = (v) => VCOL[v] || "#94a3b8";
+const vchip = (v, extra = "") => `<span class="vchip" style="--vc:${vcol(v)}">${esc(v)}${extra}</span>`;
+// the night a bet belongs to, as in scripts/export_predictions.night_of: UTC minus 6 hours
+const nightNow = () => new Date(Date.now() - 6 * 3600 * 1000).toISOString().slice(0, 10);
+
+// the filters of the last visit; a browser that refuses storage just starts from the defaults
+function stored() {
+  try { return JSON.parse(localStorage.getItem("filters2") || "{}"); } catch { return {}; }
+}
 
 let D = null;          // { n, columns, values }
 let dataAt = null, liveAt = null;
+let leagueNames = new Map();
+const open = new Set();  // matches unfolded on screen
 const S = Object.assign({
-  versions: null, from: "", to: "", sport: "", league: "", type: "", band: "",
-  g1: "version", g2: "", sort: null, same: true, search: "", status: "", page: 0, listSort: { key: "id", dir: -1 },
-}, JSON.parse(localStorage.getItem("filters") || "{}"));
+  versions: null, period: "all", from: "", to: "", sport: "", league: "", type: "", band: "", delay: "",
+  g1: "version", g2: "", sort: null, same: false, search: "", status: "", page: 0, night: "", focus: "",
+  ppSide: "win", ppDepth: 2, ppMin: 50, ppSort: "z",
+}, stored());
 
 /* ---------- data ---------- */
 const col = (name) => D.columns[name];
@@ -60,7 +82,6 @@ function label(dim, value) {
   if (dim === "league") return leagueNames.get(value) || value;
   return value;
 }
-let leagueNames = new Map();
 
 async function load() {
   const [meta, bets] = await Promise.all([fetch("/api/meta").then((r) => r.json()), fetch("/api/bets").then((r) => r.json())]);
@@ -68,27 +89,36 @@ async function load() {
   dataAt = meta.data_at;
   liveAt = meta.live_at;
   leagueNames = new Map();
-  if (D.n) for (let i = 0; i < D.n; i++) leagueNames.set(val("league", i), val("league_name", i));
+  if (D.n) {
+    for (let i = 0; i < D.n; i++) leagueNames.set(val("league", i), val("league_name", i));
+    // derived column: how long before the game the bet was taken
+    const mb = D.columns.minutes_before;
+    D.values.delay = [...DELAYS.map((d) => d[1]), "inconnu"];
+    D.columns.delay = mb.map((m) => (m == null ? DELAYS.length : DELAYS.findIndex(([top]) => m < top)));
+  }
   showFresh(meta);
   buildControls();
   render();
 }
 
 function showFresh(meta) {
-  const box = $("fresh").parentElement;
+  const box = $("status");
   if (!meta.data_at) { $("fresh").textContent = "Aucune donnée"; return; }
   const at = new Date(meta.data_at);
   const old = Date.now() - at.getTime() > 2 * 3600 * 1000;
-  const liveAt = meta.live_at ? ` · résultats en direct de ${stampFmt.format(new Date(meta.live_at)).split(" ").pop()}` : "";
-  $("fresh").textContent = `Données du ${stampFmt.format(at)}${meta.error ? " · mise à jour impossible" : ""}${liveAt}`;
+  const live = meta.live_at ? `Direct à ${hourFmt.format(new Date(meta.live_at))}` : "Pas de direct";
+  $("fresh").innerHTML = `<b>${live}</b><br>Données du ${esc(stampFmt.format(at))}${meta.error ? "<br>mise à jour impossible" : ""}`;
   box.classList.toggle("stale", old || !!meta.error);
-  $("fresh").title = meta.error || "";
+  box.title = meta.error || meta.live_error || "";
 }
 
 /* ---------- filters ---------- */
 function options(select, items, all, current) {
   select.innerHTML = (all ? `<option value="">${all}</option>` : "") +
-    items.map(([v, t]) => `<option value="${esc(v)}"${v === current ? " selected" : ""}>${esc(t)}</option>`).join("");
+    items.map(([v, t]) => `<option value="${esc(v)}"${String(v) === String(current) ? " selected" : ""}>${esc(t)}</option>`).join("");
+}
+function seg(el, items, current) {
+  el.innerHTML = items.map(([v, t]) => `<button type="button" data-v="${esc(v)}" aria-pressed="${String(v) === String(current)}">${esc(t)}</button>`).join("");
 }
 
 function buildControls() {
@@ -96,163 +126,349 @@ function buildControls() {
   if (!S.versions) S.versions = [...versions];
   S.versions = S.versions.filter((v) => versions.includes(v));
   $("versions").innerHTML = versions.map((v) =>
-    `<button type="button" data-v="${esc(v)}" aria-pressed="${S.versions.includes(v)}">${esc(v)}</button>`).join("");
+    `<button type="button" data-v="${esc(v)}" aria-pressed="${S.versions.includes(v)}" style="--vc:${vcol(v)}"><i></i>${esc(v)}</button>`).join("");
+  seg($("period"), [["7", "7 nuits"], ["30", "30 nuits"], ["all", "Tout"], ...(S.period === "custom" ? [["custom", "Choisie"]] : [])], S.period);
+  const sports = (D.values.sport || []).slice().sort((a, b) => SPORT_ORDER.indexOf(a) - SPORT_ORDER.indexOf(b));
+  seg($("sports"), [["", "Tous sports"], ...sports.map((s) => [s, s])], S.sport);
   const nights = D.values.night || [];
   options($("from"), nights.map((n) => [n, nightLabel(n)]), "le début", S.from);
   options($("to"), nights.map((n) => [n, nightLabel(n)]), "aujourd'hui", S.to);
-  options($("sport"), (D.values.sport || []).map((s) => [s, s]), "Tous", S.sport);
   options($("league"), [...leagueNames].sort((a, b) => a[1].localeCompare(b[1], "fr")), "Toutes", S.league);
   options($("type"), (D.values.market_type || []).map((t) => [t, typeLabel(t)]).sort((a, b) => a[1].localeCompare(b[1], "fr")), "Tous", S.type);
   options($("band"), (D.values.band || []).map((b) => [b, b]), "Toutes", S.band);
+  options($("delay"), D.values.delay.map((b) => [b, b]), "Tous", S.delay);
   options($("g1"), Object.entries(DIMS), null, S.g1);
   options($("g2"), Object.entries(DIMS), "rien", S.g2);
-  options($("status"), (D.values.status || []).map((s) => [s, s]), "Tous", S.status);
+  options($("status-filter"), (D.values.status || []).map((s) => [s, s]), "Tous", S.status);
+  seg($("pp-side"), [["win", "Qui gagnent"], ["lose", "Qui perdent"]], S.ppSide);
+  seg($("pp-depth"), [[1, "1 critère"], [2, "2 critères"]], S.ppDepth);
+  options($("pp-min"), [30, 50, 100, 200, 500].map((n) => [n, `${n} paris`]), null, S.ppMin);
+  options($("pp-sort"), [["z", "Fiabilité"], ["pnl", "Gain ou perte"], ["ret", "% du misé"]], null, S.ppSort);
   $("same").checked = S.same;
   $("search").value = S.search;
+  const extra = ["league", "type", "band", "delay"].filter((k) => S[k]).length + (S.period === "custom" ? 1 : 0);
+  $("more-count").textContent = extra ? ` · ${extra}` : "";
 }
 
 function save() {
   const { page, ...keep } = S;
-  localStorage.setItem("filters", JSON.stringify(keep));
+  try { localStorage.setItem("filters2", JSON.stringify(keep)); } catch { /* storage refused */ }
 }
 
-// a row filter from the state; skipVersion keeps every version (for the per-version finding)
-function matcher() {
+// night codes kept by the period: the last 7 or 30 nights with bets, or the chosen range
+function nightRange() {
+  const nights = D.values.night || [];
+  const last = nights.length - 1;
+  if (S.period === "7") return [Math.max(0, last - 6), last];
+  if (S.period === "30") return [Math.max(0, last - 29), last];
+  if (S.period === "custom") return [S.from ? nights.indexOf(S.from) : 0, S.to ? nights.indexOf(S.to) : last];
+  return [0, last];
+}
+
+// a row filter from the state; withPeriod false keeps every night (the "Ce soir" screen picks its own)
+function matcher(withPeriod = true) {
   const vs = new Set(S.versions.map((v) => code("version", v)));
   const c = (name, v) => (v ? code(name, v) : null);
-  const sp = c("sport", S.sport), lg = c("league", S.league), ty = c("market_type", S.type), bd = c("band", S.band);
-  const nights = D.values.night || [];
-  const lo = S.from ? nights.indexOf(S.from) : 0, hi = S.to ? nights.indexOf(S.to) : nights.length - 1;
-  const V = col("version"), Ni = col("night"), Sp = col("sport"), Lg = col("league"), Ty = col("market_type"), Bd = col("band");
+  const sp = c("sport", S.sport), lg = c("league", S.league), ty = c("market_type", S.type), bd = c("band", S.band), dl = c("delay", S.delay);
+  const [lo, hi] = withPeriod ? nightRange() : [0, Infinity];
+  const V = col("version"), Ni = col("night"), Sp = col("sport"), Lg = col("league"), Ty = col("market_type"), Bd = col("band"), Dl = col("delay");
   return (i) => vs.has(V[i]) && Ni[i] >= lo && Ni[i] <= hi && (sp == null || Sp[i] === sp) && (lg == null || Lg[i] === lg)
-    && (ty == null || Ty[i] === ty) && (bd == null || Bd[i] === bd);
+    && (ty == null || Ty[i] === ty) && (bd == null || Bd[i] === bd) && (dl == null || Dl[i] === dl);
 }
 
-function blank() { return { n: 0, won: 0, stake: 0, pnl: 0, price: 0, open: 0 }; }
-function add(a, i, counted, won) {
-  if (counted) { a.n++; a.won += won; a.stake += D.columns.stake[i]; a.pnl += D.columns.pnl[i]; a.price += D.columns.price[i]; }
-  else if (val("status", i) === "en cours") a.open++;
+function blank() { return { n: 0, won: 0, stake: 0, pnl: 0, price: 0, open: 0, all: 0 }; }
+function add(a, i) {
+  const k = D.columns.status[i];
+  a.all++;
+  if (statusCounted[k]) { a.n++; a.won += statusWon[k]; a.stake += D.columns.stake[i]; a.pnl += D.columns.pnl[i]; a.price += D.columns.price[i]; }
+  else if (k === openCode) a.open++;
 }
 function stats(a) {
   return a.n ? { ...a, rate: a.won / a.n, avg: a.price / a.n, edge: a.won / a.n - a.price / a.n, ret: a.pnl / a.stake } : { ...a };
 }
+function merge(into, a) { for (const f of ["n", "won", "stake", "pnl", "price", "open", "all"]) into[f] += a[f]; return into; }
 
-let statusCounted = [], statusWon = [];
+let statusCounted = [], statusWon = [], openCode = -1;
 function classify() {
   const v = D.values.status || [];
   statusCounted = v.map((s) => COUNTED.has(s));
   statusWon = v.map((s) => (s === "gagné" ? 1 : 0));
+  openCode = v.indexOf("en cours");
 }
+const counted = (i) => statusCounted[D.columns.status[i]];
 
 /* ---------- render ---------- */
 function render() {
   save();
+  const view = currentView();
+  $("title").textContent = VIEWS[view];
   if (!D || !D.n) {
     $("finding").textContent = "Aucune donnée. Connecte-toi à internet, puis recharge.";
     $("kpis").innerHTML = "";
     return;
   }
   classify();
-  const match = matcher(), St = col("status");
+  document.body.dataset.view = view;
+  // "Ce soir" shows one night, so the period does not apply there
+  $("period").hidden = view === "soir";
+  if (view === "soir") { $("kpis").hidden = true; renderSoir(); return; }
+  $("kpis").hidden = false;
+  const match = matcher();
   const rows = [];
   for (let i = 0; i < D.n; i++) if (match(i)) rows.push(i);
   const total = blank(), byVersion = new Map();
   for (const i of rows) {
-    const k = St[i], counted = statusCounted[k], won = statusWon[k];
-    add(total, i, counted, won);
+    add(total, i);
     const v = val("version", i);
     if (!byVersion.has(v)) byVersion.set(v, blank());
-    add(byVersion.get(v), i, counted, won);
+    add(byVersion.get(v), i);
   }
-  renderFinding(byVersion);
   renderKpis(stats(total));
-  const view = currentView();
+  if (view === "pepites") renderPepites(rows); else renderFinding(byVersion);
+  if (view === "versions") renderVersions(rows);
+  if (view === "matchs") renderMatches(rows);
   if (view === "tableau") renderPivot(rows);
-  if (view === "courbe") renderCurve(rows);
-  if (view === "prix") renderLadders(rows);
-  if (view === "liste") renderList(rows);
 }
 
 function renderFinding(byVersion) {
-  const list = [...byVersion].map(([v, a]) => [v, stats(a)]).filter(([, a]) => a.n >= 30);
-  if (!list.length) { $("finding").textContent = "Pas assez de paris réglés pour ces filtres (30 au moins par version)."; return; }
+  const list = [...byVersion].map(([v, a]) => [v, stats(a)]).filter(([, a]) => a.n >= FEW);
+  if (!list.length) { $("finding").textContent = `Pas assez de paris réglés pour ces filtres (${FEW} au moins par version).`; return; }
   list.sort((a, b) => b[1].ret - a[1].ret);
   const [v, a] = list[0];
   const winners = list.filter(([, x]) => x.pnl > 0).length;
   const end = winners === 0 ? " Aucune version ne gagne." : winners === list.length ? " Toutes les versions gagnent." :
     ` ${winners} version${winners > 1 ? "s gagnent" : " gagne"} sur ${list.length}.`;
-  $("finding").innerHTML = `Sur ces filtres, la meilleure version est <b>${esc(v)}</b> : <b class="${tone(a.pnl)}">${money(a.pnl)}</b>`
+  $("finding").innerHTML = `La meilleure version est <b>${esc(v)}</b> : <b class="${tone(a.pnl)}">${money(a.pnl)}</b>`
     + ` (${spct(a.ret)}) sur ${N0.format(a.n)} paris.${end}`;
 }
 
 function renderKpis(t) {
   const has = t.n > 0;
   const cell = (lbl, value, sub = "", cls = "", lead = false) =>
-    `<div class="kpi${lead ? " lead" : ""}"><div class="label">${lbl}</div><div class="value ${cls}">${value}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
+    `<div class="kpi${lead ? " lead" : ""}"><div class="label">${lbl}</div><div class="value num ${cls}">${value}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
   $("kpis").innerHTML =
-    cell("Paris réglés", N0.format(t.n), t.open ? `${N0.format(t.open)} en cours` : "") +
+    cell("Gain ou perte", has ? money(t.pnl) : "—", has ? `${spct(t.ret)} du misé` : "", has ? tone(t.pnl) : "", true) +
+    cell("Paris réglés", N0.format(t.n), t.open ? `${N0.format(t.open)} en cours` : "aucun en cours") +
     cell("Gagnés", has ? pct(t.rate) : "—", has ? `${N0.format(t.won)} paris` : "") +
     cell("Prix moyen payé", has ? cents(t.avg) : "—", "frais compris") +
     cell("Avance sur le marché", has ? points(t.edge) : "—", "gagnés moins prix", has ? tone(t.edge) : "") +
-    cell("Misé", plain$(t.stake)) +
-    cell("Gain ou perte", has ? money(t.pnl) : "—", has ? `${spct(t.ret)} du misé` : "", has ? tone(t.pnl) : "", true);
+    cell("Misé", plain$(t.stake));
 }
 
-/* tab 1: pivot */
-function renderPivot(rows) {
-  const dims = [S.g1, S.g2].filter((d, k) => d && (k === 0 || d !== S.g1));
-  const groups = new Map(), St = col("status");
+/* ---------- shared: games and their bets ---------- */
+// "En cours · Q3 5:12 · 66-70", "Terminé · 2-2", "À venir": the score in the order of the match title
+function parseScore(s) {
+  if (!s) return null;
+  const parts = s.split(" · ");
+  const m = /^(\d+)-(\d+)$/.exec(parts.at(-1));
+  const state = parts[0] === "En cours" ? "live" : parts[0] === "Terminé" ? "post" : "pre";
+  return { state, detail: state === "live" && parts.length === 3 ? parts[1] : "", a: m ? +m[1] : null, b: m ? +m[2] : null };
+}
+
+// bets grouped by game: one entry per match title and kick-off
+function games(rows) {
+  const M = col("match"), T = col("start_time"), out = new Map();
   for (const i of rows) {
-    const key = dims.map((d) => D.columns[d][i]).join("|");
-    if (!groups.has(key)) groups.set(key, { codes: dims.map((d) => D.columns[d][i]), a: blank() });
-    const k = St[i];
-    add(groups.get(key).a, i, statusCounted[k], statusWon[k]);
+    const key = `${M[i]}|${T[i] ?? ""}`;
+    let g = out.get(key);
+    if (!g) {
+      const start = val("start_time", i);
+      out.set(key, g = { key, match: val("match", i), league: val("league_name", i), sport: val("sport", i),
+        start: start ? new Date(start) : null, rows: [], a: blank(), score: null, versions: new Map() });
+    }
+    g.rows.push(i);
+    add(g.a, i);
+    const v = val("version", i);
+    g.versions.set(v, (g.versions.get(v) || 0) + 1);
+    const sc = D.columns.score ? val("score", i) : null;
+    if (sc && !g.score) g.score = parseScore(sc);
   }
-  const cols = [
-    ...dims.map((d, k) => ({ key: `d${k}`, name: DIMS[d], dim: true })),
-    { key: "n", name: "Paris" }, { key: "rate", name: "Gagnés" }, { key: "avg", name: "Prix moyen" },
-    { key: "edge", name: "Avance" }, { key: "stake", name: "Misé" }, { key: "pnl", name: "Gain ou perte" },
-    { key: "ret", name: "En % du misé" }, { key: "open", name: "En cours" },
-  ];
-  let list = [...groups.values()].map((g) => ({ ...stats(g.a), codes: g.codes }));
-  const sort = S.sort && cols.some((c) => c.key === S.sort.key) ? S.sort : null;
-  list.sort((x, y) => {
-    if (sort && !sort.key.startsWith("d")) return ((x[sort.key] ?? -Infinity) - (y[sort.key] ?? -Infinity)) * sort.dir;
-    const k = sort ? +sort.key.slice(1) : 0, dir = sort ? sort.dir : 1;
-    for (let j = k; j < dims.length + k; j++) { const d = j % dims.length; if (x.codes[d] !== y.codes[d]) return (x.codes[d] - y.codes[d]) * (d === k ? dir : 1); }
-    return 0;
-  });
-  const t = blank();
-  for (const g of groups.values()) for (const f of ["n", "won", "stake", "pnl", "price", "open"]) t[f] += g.a[f];
-  const head = `<thead><tr>${cols.map((c) => `<th data-key="${c.key}" class="${c.dim ? "" : "num"}"${sort && sort.key === c.key ? ` aria-sort="${sort.dir > 0 ? "ascending" : "descending"}"` : ""}>${c.name}</th>`).join("")}</tr></thead>`;
-  const line = (r, names, cls = "") => `<tr class="${cls}">${names.map((n, k) => `<td class="${k === 0 ? "id" : "key"}">${esc(n)}</td>`).join("")}${figures(r)}</tr>`;
-  const body = list.length
-    ? list.map((r) => line(r, dims.map((d, k) => label(d, D.values[d][r.codes[k]])))).join("") + line(stats(t), ["Total", ...dims.slice(1).map(() => "")], "total")
-    : `<tr><td class="empty" colspan="${cols.length}">Aucun pari pour ces filtres.</td></tr>`;
-  $("pivot").innerHTML = head + `<tbody>${body}</tbody>`;
+  const now = Date.now();
+  for (const g of out.values()) {
+    g.stats = stats(g.a);
+    // no ESPN score: guess the state from the clock and the bets
+    g.state = g.score ? g.score.state : g.a.open === 0 ? "post" : g.start && g.start > now ? "pre" : "started";
+  }
+  return [...out.values()];
 }
 
-function figures(r) {
-  const has = r.n > 0;
-  return `<td class="num key">${N0.format(r.n)}</td><td class="num">${has ? pct(r.rate) : "—"}</td><td class="num">${has ? cents(r.avg) : "—"}</td>`
-    + `<td class="num ${has ? tone(r.edge) : ""}">${has ? points(r.edge) : "—"}</td><td class="num">${plain$(r.stake)}</td>`
-    + `<td class="num key ${has ? tone(r.pnl) : ""}">${has ? money(r.pnl) : "—"}</td><td class="num ${has ? tone(r.ret) : ""}">${has ? spct(r.ret) : "—"}</td>`
-    + `<td class="num">${r.open ? N0.format(r.open) : "0"}</td>`;
+function stateTag(g) {
+  if (g.state === "live") return `<span class="state live"><i aria-hidden="true"></i>En direct${g.score.detail ? ` · ${esc(g.score.detail)}` : ""}</span>`;
+  if (g.state === "pre") return `<span class="state">${g.start ? hourFmt.format(g.start) : "À venir"}</span>`;
+  if (g.state === "started") return `<span class="state">Commencé${g.start ? ` à ${hourFmt.format(g.start)}` : ""}</span>`;
+  return `<span class="state done">Terminé</span>`;
 }
 
-/* tab 2: cumulative curve, one line per version, labelled at its end */
-function renderCurve(rows) {
-  const St = col("status"), Ni = col("night"), V = col("version");
-  const per = new Map(); // version code -> Map(night code -> pnl)
+function teams(g) {
+  const [a, b = ""] = g.match.split(/ vs\.? /);
+  const sc = g.score || {}, has = sc.a != null && g.state !== "pre";
+  const lead = (x, y) => (g.state === "post" && x > y ? " lead" : "");
+  return `<div class="teams"><div class="team${has ? lead(sc.a, sc.b) : ""}"><span>${esc(a)}</span><b class="num">${has ? sc.a : ""}</b></div>`
+    + `<div class="team${has ? lead(sc.b, sc.a) : ""}"><span>${esc(b)}</span><b class="num">${has ? sc.b : ""}</b></div></div>`;
+}
+
+const pill = (s) => `<span class="pill ${s === "gagné" ? "won" : s === "perdu" ? "lost" : s === "en cours" ? "open" : ""}">${esc(s)}</span>`;
+
+function betsTable(rows) {
+  const sorted = rows.slice().sort((x, y) => val("version", x).localeCompare(val("version", y)) || D.columns.price[y] - D.columns.price[x]);
+  return `<table class="bets"><thead><tr><th>Version</th><th>Pari</th><th class="num">Prix</th><th class="num">Mise</th><th>Statut</th><th class="num">Gain ou perte</th></tr></thead><tbody>`
+    + sorted.map((i) => {
+      const s = val("status", i), pnl = D.columns.pnl[i];
+      return `<tr><td>${vchip(val("version", i))}</td><td class="wide">${esc(val("market", i))}<small>${esc(typeLabel(val("market_type", i)))} · pris ${stampFmt.format(new Date(val("opened_at", i)))}</small></td>`
+        + `<td class="num key">${cents(D.columns.price[i])}</td><td class="num">${N2.format(D.columns.stake[i])} $</td><td>${pill(s)}</td>`
+        + `<td class="num key ${COUNTED.has(s) ? tone(pnl) : ""}">${COUNTED.has(s) ? money(pnl, 2) : "—"}</td></tr>`;
+    }).join("") + "</tbody></table>";
+}
+
+function versionCounts(g) {
+  return [...g.versions].sort((a, b) => a[0].localeCompare(b[0])).map(([v, n]) => vchip(v, ` <small>${n}</small>`)).join("");
+}
+
+/* ---------- screen 1: tonight ---------- */
+function renderSoir() {
+  const nights = D.values.night || [];
+  const now = nightNow();
+  let night = S.night && nights.includes(S.night) ? S.night : nights.includes(now) ? now : nights.at(-1);
+  const k = nights.indexOf(night), match = matcher(false), Ni = col("night");
+  const rows = [];
+  for (let i = 0; i < D.n; i++) if (Ni[i] === k && match(i)) rows.push(i);
+  const total = blank(), byVersion = new Map(S.versions.map((v) => [v, blank()]));
+  for (const i of rows) { add(total, i); const v = val("version", i); if (byVersion.has(v)) add(byVersion.get(v), i); }
+  const t = stats(total), list = games(rows);
+  const live = list.filter((g) => g.state === "live").length;
+  const ranked = [...byVersion].map(([v, a]) => [v, stats(a)]).filter(([, a]) => a.n).sort((a, b) => b[1].pnl - a[1].pnl);
+  const tonight = night === now;
+  $("finding").innerHTML = !rows.length ? "Aucun pari cette nuit pour ces filtres."
+    : ranked.length ? `Meilleure version ${tonight ? "ce soir" : "cette nuit"} : <b>${esc(ranked[0][0])}</b> <b class="${tone(ranked[0][1].pnl)}">${money(ranked[0][1].pnl)}</b>`
+      + ` sur ${N0.format(ranked[0][1].n)} paris réglés.` : "Aucun pari réglé pour l'instant : les résultats arrivent à la fin des matchs.";
+
+  const done = total.all ? (total.all - total.open) / total.all : 0;
+  $("night").innerHTML = `
+    <div class="night-nav">
+      <button type="button" class="btn icon" data-step="-1" aria-label="Nuit précédente"${k <= 0 ? " disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      <div><div class="night-name">${tonight ? "Ce soir · " : ""}${esc(longDay.format(new Date(night + "T12:00:00Z")))}</div>
+      <div class="muted">${live ? `<span class="state live"><i aria-hidden="true"></i>${live} match${live > 1 ? "s" : ""} en direct</span> · ` : ""}${N0.format(list.length)} matchs · ${N0.format(total.all)} paris</div></div>
+      <button type="button" class="btn icon" data-step="1" aria-label="Nuit suivante"${k >= nights.length - 1 ? " disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      ${tonight ? "" : `<button type="button" class="btn ghost sm" data-step="now">Revenir à ce soir</button>`}
+    </div>
+    <div class="night-total">
+      <div class="big num ${t.n ? tone(t.pnl) : ""}">${t.n ? money(t.pnl) : "—"}</div>
+      <div class="muted">${t.n ? `${spct(t.ret)} du misé · ${N0.format(t.won)} gagnés sur ${N0.format(t.n)} réglés` : "rien de réglé encore"}</div>
+      <div class="progress" role="img" aria-label="${N0.format(total.all - total.open)} paris terminés sur ${N0.format(total.all)}"><span style="width:${(done * 100).toFixed(1)}%"></span></div>
+      <div class="muted small">${N0.format(total.open)} en cours · ${N0.format(total.all - total.open)} terminés</div>
+    </div>`;
+
+  $("night-versions").innerHTML = [...byVersion].map(([v, a]) => {
+    const s = stats(a), d = a.all ? (a.all - a.open) / a.all : 0;
+    return `<article class="tile" style="--vc:${vcol(v)}"><div class="tile-head">${vchip(v)}<span class="muted small">${N0.format(a.all)} paris</span></div>`
+      + `<div class="tile-value num ${s.n ? tone(s.pnl) : ""}">${s.n ? money(s.pnl) : "—"}</div>`
+      + `<div class="muted small">${s.n ? `${N0.format(s.won)} / ${N0.format(s.n)} gagnés · ${spct(s.ret)}` : a.all ? "rien de réglé" : "aucun pari"}</div>`
+      + `<div class="progress thin"><span style="width:${(d * 100).toFixed(1)}%"></span></div></article>`;
+  }).join("");
+
+  const order = { live: 0, started: 1, pre: 2, post: 3 };
+  list.sort((x, y) => order[x.state] - order[y.state] || (x.start || 0) - (y.start || 0) || x.match.localeCompare(y.match));
+  const groups = [["live", "En direct"], ["started", "Commencés"], ["pre", "À venir"], ["post", "Terminés"]];
+  $("board").innerHTML = groups.map(([st, name]) => {
+    const part = list.filter((g) => g.state === st);
+    if (!part.length) return "";
+    const sum = part.reduce((acc, g) => merge(acc, g.a), blank());
+    return `<section class="board-group"><h2>${name} <span class="muted">${part.length}</span>${sum.n ? ` <b class="num ${tone(sum.pnl)}">${money(sum.pnl)}</b>` : ""}</h2>`
+      + `<div class="game-grid">${part.map(gameCard).join("")}</div></section>`;
+  }).join("") || `<p class="empty card">Aucun match pour ces filtres cette nuit.</p>`;
+}
+
+function gameCard(g) {
+  const s = g.stats, unfolded = open.has(g.key);
+  return `<article class="game${g.state === "live" ? " is-live" : ""}${unfolded ? " unfolded" : ""}">`
+    + `<button type="button" class="game-main" data-game="${esc(g.key)}" aria-expanded="${unfolded}">`
+    + `<div class="game-top"><span class="muted small">${esc(g.league)}</span>${stateTag(g)}</div>${teams(g)}`
+    + `<div class="game-foot"><span class="vlist">${versionCounts(g)}</span>`
+    + `<span class="num ${s.n ? tone(s.pnl) : "muted"}">${s.n ? money(s.pnl) : `${N0.format(g.a.open)} en cours`}</span></div></button>`
+    + (unfolded ? `<div class="game-bets">${betsTable(g.rows)}</div>` : "") + `</article>`;
+}
+
+/* ---------- screen 2: versions ---------- */
+function renderVersions(rows) {
+  const V = col("version"), Ni = col("night");
+  const per = new Map();  // version code -> Map(night code -> totals)
   for (const i of rows) {
-    if (!statusCounted[St[i]]) continue;
     if (!per.has(V[i])) per.set(V[i], new Map());
     const m = per.get(V[i]);
-    m.set(Ni[i], (m.get(Ni[i]) || 0) + D.columns.pnl[i]);
+    if (!m.has(Ni[i])) m.set(Ni[i], blank());
+    add(m.get(Ni[i]), i);
   }
+  renderCurve(per);
+  const [lo, hi] = nightRange();
   const versions = [...per.keys()].sort((a, b) => a - b);
-  let nights = [...new Set(versions.flatMap((v) => [...per.get(v).keys()]))].sort((a, b) => a - b);
-  if (S.same) nights = nights.filter((n) => versions.every((v) => per.get(v).has(n)));
+  $("vcards").innerHTML = versions.map((v) => versionCard(D.values.version[v], per.get(v), lo, hi)).join("")
+    || `<p class="empty card">Aucun pari pour ces filtres.</p>`;
+  renderDetail(rows);
+}
+
+function versionCard(name, nights, lo, hi) {
+  const t = stats([...nights.values()].reduce((acc, a) => merge(acc, a), blank()));
+  const settled = [...nights].filter(([, a]) => a.n).sort((a, b) => a[0] - b[0]);
+  // the streak: same sign nights in a row, counted back from the last settled night
+  let streak = 0;
+  const lastSign = settled.length ? Math.sign(settled.at(-1)[1].pnl) : 0;
+  for (let k = settled.length - 1; k >= 0 && Math.sign(settled[k][1].pnl) === lastSign && lastSign; k--) streak++;
+  const plus = settled.filter(([, a]) => a.pnl > 0).length, minus = settled.filter(([, a]) => a.pnl < 0).length;
+  const best = settled.reduce((b, x) => (!b || x[1].pnl > b[1].pnl ? x : b), null);
+  const worst = settled.reduce((b, x) => (!b || x[1].pnl < b[1].pnl ? x : b), null);
+  const first = settled.length ? settled[0][0] : lo;
+  let squares = "";
+  for (let n = Math.max(lo, first); n <= hi; n++) {
+    const a = nights.get(n), s = a && a.n ? stats(a) : null;
+    const level = s ? Math.min(1, Math.abs(s.ret) / 0.15) : 0;
+    const text = s ? `Nuit du ${nightLabel(D.values.night[n])} : ${money(s.pnl)} (${spct(s.ret)}) sur ${N0.format(s.n)} paris` : `Nuit du ${nightLabel(D.values.night[n])} : aucun pari réglé`;
+    squares += `<span class="sq ${s ? tone(s.pnl) || "flat" : "none"}" style="--lv:${(0.35 + level * 0.65).toFixed(2)}" role="img" aria-label="${esc(text)}" data-tip="${esc(text)}"></span>`;
+  }
+  const focus = S.focus === name;
+  return `<article class="vcard card${focus ? " focus" : ""}" style="--vc:${vcol(name)}">
+    <button type="button" class="vcard-main" data-focus="${esc(name)}" aria-pressed="${focus}">
+      <div class="vcard-head">${vchip(name)}<span class="muted small">${N0.format(t.n)} paris réglés</span></div>
+      <div class="vcard-value num ${t.n ? tone(t.pnl) : ""}">${t.n ? money(t.pnl) : "—"}</div>
+      <div class="muted small">${t.n ? `${spct(t.ret)} du misé · avance <span class="${tone(t.edge)}">${points(t.edge)}</span>` : "rien de réglé"}</div>
+      <div class="cal" aria-label="Nuits de ${esc(name)}">${squares}</div>
+      <dl class="facts">
+        <div><dt>Nuits</dt><dd class="num"><span class="pos">${plus} +</span> · <span class="neg">${minus} ${MINUS}</span></dd></div>
+        <div><dt>Série</dt><dd class="num ${lastSign > 0 ? "pos" : lastSign < 0 ? "neg" : ""}">${streak ? `${streak} nuit${streak > 1 ? "s" : ""} ${lastSign > 0 ? "+" : MINUS}` : "—"}</dd></div>
+        <div><dt>Meilleure</dt><dd class="num">${best ? `${nightLabel(D.values.night[best[0]])} <span class="${tone(best[1].pnl)}">${money(best[1].pnl)}</span>` : "—"}</dd></div>
+        <div><dt>Pire</dt><dd class="num">${worst ? `${nightLabel(D.values.night[worst[0]])} <span class="${tone(worst[1].pnl)}">${money(worst[1].pnl)}</span>` : "—"}</dd></div>
+      </dl>
+      <span class="more-link">${focus ? "Fermer le détail" : "Voir le détail"}</span>
+    </button>
+  </article>`;
+}
+
+// the version clicked: its result by price band, sport, type of bet and delay
+function renderDetail(rows) {
+  const el = $("vdetail"), vc = code("version", S.focus);
+  if (!S.focus || vc < 0 || !S.versions.includes(S.focus)) { el.innerHTML = ""; return; }
+  const V = col("version"), mine = rows.filter((i) => V[i] === vc);
+  const block = (dim, title) => {
+    const m = new Map(), C = col(dim);
+    for (const i of mine) { if (!m.has(C[i])) m.set(C[i], blank()); add(m.get(C[i]), i); }
+    const list = [...m].map(([c, a]) => [label(dim, D.values[dim][c]), stats(a), c])
+      .sort((a, b) => (dim === "band" || dim === "delay" ? a[2] - b[2] : b[1].n - a[1].n)).slice(0, 12);
+    const max = Math.max(1, ...list.map(([, s]) => Math.abs(s.pnl || 0)));
+    return `<div class="card"><h3>${title}</h3>${list.map(([name, s]) => {
+      const few = s.n < FEW, w = s.n ? (Math.abs(s.pnl) / max) * 50 : 0;
+      return `<div class="bar-row${few ? " few" : ""}"><span class="bar-name">${esc(name)}<small>${N0.format(s.n)} paris${few ? " · trop peu" : ""}</small></span>`
+        + `<span class="bar"><span class="${s.n ? tone(s.pnl) : ""}" style="${s.pnl >= 0 ? "left:50%" : `right:50%`};width:${w.toFixed(1)}%"></span></span>`
+        + `<span class="num bar-value ${few ? "" : s.n ? tone(s.pnl) : ""}">${s.n ? money(s.pnl) : "—"}<small>${s.n ? `${pct(s.rate)} contre ${cents(s.avg)}` : ""}</small></span></div>`;
+    }).join("")}</div>`;
+  };
+  el.innerHTML = `<div class="detail-head"><h2>Détail de ${vchip(S.focus)}</h2><p class="note">Barre à droite : gain, à gauche : perte. « 77 % contre 75 c » : part des paris gagnés contre le prix moyen payé. On gagne quand le premier dépasse le second.</p></div>`
+    + `<div class="detail-grid">${block("band", "Par tranche de prix")}${block("sport", "Par sport")}${block("market_type", "Par type de pari")}${block("delay", "Pris avant le match")}</div>`;
+}
+
+function renderCurve(per) {
+  const versions = [...per.keys()].sort((a, b) => a - b);
+  const settled = (v) => [...per.get(v)].filter(([, a]) => a.n).map(([n]) => n);
+  let nights = [...new Set(versions.flatMap(settled))].sort((a, b) => a - b);
+  if (S.same) nights = nights.filter((n) => versions.every((v) => per.get(v).get(n)?.n));
   const el = $("curve");
   if (!versions.length || !nights.length) {
     el.innerHTML = `<p class="empty">${versions.length > 1 && S.same ? "Ces versions n'ont aucune nuit en commun." : "Aucun pari réglé pour ces filtres."}</p>`;
@@ -261,14 +477,14 @@ function renderCurve(rows) {
   }
   $("curve-note").textContent = S.same
     ? `${nights.length} nuit${nights.length > 1 ? "s" : ""} où toutes les versions choisies ont parié : la comparaison est juste.`
-    : "Toutes les nuits : les versions n'ont pas commencé le même jour, la comparaison n'est pas juste.";
+    : "Chaque version part de sa première nuit. Pour comparer à égalité, coche « Mêmes nuits seulement ».";
   const series = versions.map((v) => {
     let sum = 0, started = false;
     const values = nights.map((n) => {
-      const x = per.get(v).get(n);
-      if (x != null) started = true;
+      const a = per.get(v).get(n);
+      if (a && a.n) started = true;
       if (!started) return null;
-      sum += x || 0;
+      sum += a ? a.pnl : 0;
       return sum;
     });
     return { name: D.values.version[v], values };
@@ -289,130 +505,226 @@ function ticks(min, max, count = 4) {
 }
 
 function drawCurve(el, nights, series) {
-  const W = Math.max(480, el.clientWidth - 48), H = 340, padL = 72, padR = 120, padT = 12, padB = 30;
+  const narrow = el.clientWidth < 640;
+  const W = Math.max(320, el.clientWidth), H = narrow ? 260 : 320, padL = narrow ? 56 : 72, padR = narrow ? 92 : 128, padT = 12, padB = 30;
   const all = series.flatMap((s) => s.values.filter((v) => v != null)).concat(0);
   const yt = ticks(Math.min(...all), Math.max(...all), 5);
   const y = (v) => padT + (1 - (v - yt[0]) / (yt.at(-1) - yt[0])) * (H - padT - padB);
   const x = (k) => padL + (nights.length === 1 ? (W - padL - padR) / 2 : (k / (nights.length - 1)) * (W - padL - padR));
-  const best = series.reduce((b, s) => ((s.values.at(-1) ?? -Infinity) > (b.values.at(-1) ?? -Infinity) ? s : b));
-  const css = getComputedStyle(document.documentElement);
-  const grid = css.getPropertyValue("--grid"), muted = css.getPropertyValue("--line-muted"), accent = css.getPropertyValue("--accent");
-  const ink = css.getPropertyValue("--text");
   let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gain ou perte cumulé par version">`;
   for (const v of yt) {
-    svg += `<line x1="${padL}" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="${v === 0 ? muted : grid}" stroke-width="1" shape-rendering="crispEdges"/>`;
+    svg += `<line class="${v === 0 ? "zero" : "grid"}" x1="${padL}" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" shape-rendering="crispEdges"/>`;
     svg += `<text x="${padL - 10}" y="${y(v) + 4}" text-anchor="end">${money(v)}</text>`;
   }
-  const step = Math.max(1, Math.ceil(nights.length / Math.floor((W - padL - padR) / 70)));
+  const step = Math.max(1, Math.ceil(nights.length / Math.floor((W - padL - padR) / 64)));
   nights.forEach((n, k) => { if (k % step === 0) svg += `<text x="${x(k)}" y="${H - 8}" text-anchor="middle">${nightLabel(n)}</text>`; });
   const ends = [];
-  for (const s of [...series].sort((a) => (a === best ? 1 : -1))) {
+  for (const s of series) {
     const pts = s.values.map((v, k) => (v == null ? null : `${x(k).toFixed(1)},${y(v).toFixed(1)}`)).filter(Boolean);
-    const colour = s === best ? accent : muted;
-    svg += `<polyline points="${pts.join(" ")}" fill="none" stroke="${colour}" stroke-width="${s === best ? 2.5 : 2}" stroke-linejoin="round"/>`;
+    svg += `<polyline class="line" points="${pts.join(" ")}" stroke="${vcol(s.name)}"${s.name === "v4" ? ' stroke-dasharray="6 5"' : ""}/>`;
     const last = s.values.at(-1);
-    if (last != null) ends.push({ y: y(last), text: `${s.name} ${money(last)}`, best: s === best, value: last });
+    if (last != null) ends.push({ y: y(last), name: s.name, value: last });
   }
   ends.sort((a, b) => a.y - b.y);
   for (let k = 1; k < ends.length; k++) ends[k].y = Math.max(ends[k].y, ends[k - 1].y + 17);
-  for (const e of ends) svg += `<text class="end" x="${W - padR + 10}" y="${e.y + 4}" style="fill:${e.best ? accent : ink}">${esc(e.text)}</text>`;
-  svg += `<line id="hover" x1="0" x2="0" y1="${padT}" y2="${H - padB}" stroke="${muted}" stroke-width="1" visibility="hidden"/>`;
+  for (const e of ends) svg += `<text class="end" x="${W - padR + 10}" y="${e.y + 4}"><tspan style="fill:${vcol(e.name)}">${esc(e.name)}</tspan> <tspan class="${tone(e.value)}">${money(e.value)}</tspan></text>`;
+  svg += `<line id="hover" class="zero" x1="0" x2="0" y1="${padT}" y2="${H - padB}" visibility="hidden"/>`;
   svg += `<rect x="${padL}" y="${padT}" width="${W - padL - padR}" height="${H - padT - padB}" fill="transparent" id="hit"/></svg>`;
   el.innerHTML = svg;
   const hit = el.querySelector("#hit"), line = el.querySelector("#hover"), tip = $("tip");
-  hit.addEventListener("mousemove", (ev) => {
+  const show = (ev) => {
     const box = hit.getBoundingClientRect();
-    const k = nights.length === 1 ? 0 : Math.round(((ev.clientX - box.left) / box.width) * (nights.length - 1));
+    const k = nights.length === 1 ? 0 : Math.max(0, Math.min(nights.length - 1, Math.round(((ev.clientX - box.left) / box.width) * (nights.length - 1))));
     line.setAttribute("x1", x(k)); line.setAttribute("x2", x(k)); line.setAttribute("visibility", "visible");
     const items = series.filter((s) => s.values[k] != null).sort((a, b) => b.values[k] - a.values[k]);
-    tip.innerHTML = `<b>Nuit du ${nightLabel(nights[k])}</b><br>` + items.map((s) => `${esc(s.name)} <span class="${tone(s.values[k])}">${money(s.values[k])}</span>`).join("<br>");
-    tip.hidden = false;
-    tip.style.left = `${ev.clientX + 14}px`; tip.style.top = `${ev.clientY + 14}px`;
-  });
-  hit.addEventListener("mouseleave", () => { tip.hidden = true; line.setAttribute("visibility", "hidden"); });
+    tip.innerHTML = `<b>Nuit du ${nightLabel(nights[k])}</b><br>` + items.map((s) => `<span style="color:${vcol(s.name)}">${esc(s.name)}</span> <span class="${tone(s.values[k])}">${money(s.values[k])}</span>`).join("<br>");
+    placeTip(ev);
+  };
+  hit.addEventListener("pointermove", show);
+  hit.addEventListener("pointerleave", () => { tip.hidden = true; line.setAttribute("visibility", "hidden"); });
 }
 
-/* tab 3: won against price, per price band */
-function renderLadders(rows) {
-  const St = col("status"), V = col("version"), B = col("band");
-  const per = new Map();
+function placeTip(ev) {
+  const tip = $("tip");
+  tip.hidden = false;
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = `${Math.min(ev.clientX + 14, innerWidth - w - 8)}px`;
+  tip.style.top = `${Math.min(ev.clientY + 14, innerHeight - h - 8)}px`;
+}
+
+/* ---------- screen 3: nuggets ---------- */
+// every segment of one version (1 or 2 criteria), ranked; reliability is a z-score of the gain: under the
+// hypothesis "the price was right", a bet bought at p with stake s gains on average 0 with variance s²(1-p)/p
+const PP_DIMS = ["sport", "league", "market_type", "band", "delay"];
+const PP_PAIRS = [];
+for (let a = 0; a < PP_DIMS.length; a++) for (let b = a + 1; b < PP_DIMS.length; b++)
+  if (!(PP_DIMS[a] === "sport" && PP_DIMS[b] === "league")) PP_PAIRS.push([PP_DIMS[a], PP_DIMS[b]]);
+let ppCache = { key: null, list: null };
+
+function segments(rows) {
+  const key = JSON.stringify([D.n, liveAt, S.versions, S.period, S.from, S.to, S.sport, S.league, S.type, S.band, S.delay, S.ppDepth]);
+  if (ppCache.key === key) return ppCache.list;
+  const combos = [...PP_DIMS.map((d) => [d]), ...(S.ppDepth === 2 ? PP_PAIRS : [])];
+  const cols = combos.map((c) => c.map((d) => col(d)));
+  const V = col("version"), Ni = col("night"), P = col("price"), St = col("stake"), Pn = col("pnl");
+  const [lo, hi] = nightRange(), mid = (lo + hi) / 2;
+  const out = new Map();
   for (const i of rows) {
-    const key = V[i];
-    if (!per.has(key)) per.set(key, new Map());
-    const m = per.get(key);
-    if (!m.has(B[i])) m.set(B[i], blank());
-    add(m.get(B[i]), i, statusCounted[St[i]], statusWon[St[i]]);
+    if (!counted(i)) continue;
+    const p = P[i], s = St[i], pnl = Pn[i], half = Ni[i] <= mid ? 0 : 1, won = statusWon[D.columns.status[i]];
+    for (let c = 0; c < combos.length; c++) {
+      const cc = cols[c];
+      const k = cc.length === 1 ? `${V[i]}|${c}|${cc[0][i]}` : `${V[i]}|${c}|${cc[0][i]}|${cc[1][i]}`;
+      let g = out.get(k);
+      if (!g) out.set(k, g = { v: V[i], c, codes: cc.map((x) => x[i]), n: 0, won: 0, stake: 0, pnl: 0, price: 0, var: 0, h: [0, 0], nights: new Set() });
+      g.n++; g.won += won; g.stake += s; g.pnl += pnl; g.price += p; g.var += s * s * (1 - p) / Math.max(p, 0.01);
+      g.h[half] += pnl; g.nights.add(Ni[i]);
+    }
   }
-  const bands = D.values.band;
-  const html = [...per.keys()].sort((a, b) => a - b).map((v) => {
-    const m = per.get(v), t = blank();
-    for (const a of m.values()) for (const f of ["n", "won", "stake", "pnl", "price"]) t[f] += a[f];
-    const tt = stats(t);
-    const rungs = bands.map((b, k) => {
-      const a = stats(m.get(k) || blank());
-      if (!a.n) return `<div class="rung"><span class="band">${esc(b)}<span class="count">0 pari</span></span><span class="track"></span><span class="edge">—</span></div>`;
-      const few = a.n < FEW;
-      return `<div class="rung${few ? " few" : ""}" data-tip="${esc(`${b} : ${N0.format(a.won)} gagnés sur ${N0.format(a.n)} · gain ou perte ${money(a.pnl)} (${spct(a.ret)})`)}">`
-        + `<span class="band">${esc(b)}<span class="count">${N0.format(a.n)} paris</span></span>`
-        + `<span class="track"><span class="won" style="width:${(a.rate * 100).toFixed(2)}%"></span><span class="price" style="left:${(a.avg * 100).toFixed(2)}%"></span></span>`
-        + `<span class="edge num"><span class="${few ? "" : tone(a.edge)}">${points(a.edge)}</span><small>${few ? "trop peu de paris" : `${pct(a.rate)} contre ${cents(a.avg)}`}</small></span></div>`;
-    }).join("");
-    return `<article class="ladder"><h3>${esc(D.values.version[v])}<span>${N0.format(tt.n)} paris · <b class="${tone(tt.pnl)}">${tt.n ? money(tt.pnl) : "—"}</b></span></h3>${rungs}</article>`;
-  }).join("");
-  $("ladders").innerHTML = html || `<p class="empty">Aucun pari pour ces filtres.</p>`;
+  const singles = new Map();
+  for (const g of out.values()) if (combos[g.c].length === 1) singles.set(`${g.v}|${combos[g.c][0]}|${g.codes[0]}`, g.n);
+  const list = [];
+  for (const g of out.values()) {
+    const dims = combos[g.c];
+    // a pair that keeps every bet of one of its criteria says nothing more than that criterion alone
+    if (dims.length === 2 && dims.some((d, j) => singles.get(`${g.v}|${d}|${g.codes[j]}`) === g.n)) continue;
+    g.dims = dims;
+    g.z = g.var ? g.pnl / Math.sqrt(g.var) : 0;
+    g.ret = g.pnl / g.stake;
+    g.rate = g.won / g.n; g.avg = g.price / g.n; g.edge = g.rate - g.avg;
+    list.push(g);
+  }
+  ppCache = { key, list };
+  return list;
 }
 
-/* tab 4: the bets one by one */
-function renderList(rows) {
-  const q = S.search.trim().toLowerCase(), st = S.status ? code("status", S.status) : null, St = col("status");
-  let list = rows.filter((i) => (st == null || St[i] === st)
-    && (!q || `${val("match", i)} ${val("market", i)} ${val("league_name", i)}`.toLowerCase().includes(q)));
-  const { key, dir } = S.listSort;
-  const get = key === "id" ? (i) => D.columns.id[i] : (i) => (D.values[key] ? val(key, i) : D.columns[key][i]);
-  list.sort((a, b) => { const x = get(a), y = get(b); return (x == null) - (y == null) || (x < y ? -1 : x > y ? 1 : 0) * dir; });
-  const pages = Math.max(1, Math.ceil(list.length / PAGE));
-  S.page = Math.min(S.page, pages - 1);
-  const shown = list.slice(S.page * PAGE, S.page * PAGE + PAGE);
-  const cols = [["id", "Pris le", ""], ["version", "Version", ""], ["match", "Match et pari", ""], ["league_name", "Ligue", ""],
-    ["price", "Prix", "num"], ["stake", "Mise", "num"], ["status", "Statut", ""], ["pnl", "Gain ou perte", "num"]];
-  const head = `<thead><tr>${cols.map(([k, n, c]) => `<th data-key="${k}" class="${c}"${k === key ? ` aria-sort="${dir > 0 ? "ascending" : "descending"}"` : ""}>${n}</th>`).join("")}</tr></thead>`;
-  const pill = (s) => `<span class="pill ${s === "gagné" ? "won" : s === "perdu" ? "lost" : ""}">${esc(s)}</span>`;
-  const body = shown.map((i) => {
-    const at = new Date(val("opened_at", i)), s = val("status", i), pnl = D.columns.pnl[i];
-    return `<tr><td class="num">${stampFmt.format(at)}</td><td class="id">${esc(val("version", i))}</td>`
-      + `<td class="wide">${esc(val("match", i))}${scoreTag(i)}<small>${esc(typeLabel(val("market_type", i)))} · ${esc(val("market", i))}</small></td>`
-      + `<td>${esc(val("league_name", i))}</td><td class="num key">${cents(D.columns.price[i])}</td><td class="num">${N2.format(D.columns.stake[i])} $</td>`
-      + `<td>${pill(s)}</td><td class="num key ${COUNTED.has(s) ? tone(pnl) : ""}">${COUNTED.has(s) ? money(pnl, 2) : "—"}</td></tr>`;
+function reliability(z) {
+  const a = Math.abs(z);
+  if (a >= 3) return ["solid", "solide"];
+  if (a >= 2) return ["watch", "à surveiller"];
+  return ["luck", "peut-être le hasard"];
+}
+
+function renderPepites(rows) {
+  const all = segments(rows), win = S.ppSide === "win";
+  const sorters = { z: (g) => g.z, pnl: (g) => g.pnl, ret: (g) => g.ret };
+  const f = sorters[S.ppSort] || sorters.z;
+  const list = all.filter((g) => g.n >= S.ppMin && (win ? g.pnl > 0 : g.pnl < 0)).sort((a, b) => (win ? f(b) - f(a) : f(a) - f(b)));
+  const solid = list.filter((g) => Math.abs(g.z) >= 3).length;
+  $("finding").innerHTML = list.length
+    ? `${N0.format(list.length)} combinaison${list.length > 1 ? "s" : ""} ${win ? "gagnent" : "perdent"} avec au moins ${S.ppMin} paris, dont <b>${solid}</b> solide${solid > 1 ? "s" : ""}.`
+    : `Aucune combinaison ${win ? "gagnante" : "perdante"} avec au moins ${S.ppMin} paris sur ces filtres.`;
+  $("pp-note").innerHTML = `On teste des milliers de combinaisons : certaines gagnent par pur hasard. « Solide » veut dire qu'un tel écart arrive rarement par chance.`
+    + ` « Stable » : ${win ? "positive" : "négative"} sur la première <i>et</i> la deuxième moitié des nuits. Clique une ligne pour voir ses matchs.`;
+  const shown = list.slice(0, 80);
+  const head = `<thead><tr><th>Version</th><th>Combinaison</th><th class="num">Paris</th><th class="num">Nuits</th><th class="num">Gagnés / prix</th><th class="num">Avance</th><th class="num">Gain ou perte</th><th class="num">% du misé</th><th>Fiabilité</th><th>Stable</th></tr></thead>`;
+  const body = shown.map((g) => {
+    const v = D.values.version[g.v], [cls, word] = reliability(g.z);
+    const stable = win ? g.h[0] > 0 && g.h[1] > 0 : g.h[0] < 0 && g.h[1] < 0;
+    const what = g.dims.map((d, j) => `<span class="crit">${esc(label(d, D.values[d][g.codes[j]]))}</span>`).join(`<span class="muted"> · </span>`);
+    const filt = Object.fromEntries(g.dims.map((d, j) => [d, D.values[d][g.codes[j]]]));
+    return `<tr class="clickable" tabindex="0" data-seg="${esc(JSON.stringify({ v, ...filt }))}"><td>${vchip(v)}</td><td class="wide">${what}</td>`
+      + `<td class="num key">${N0.format(g.n)}</td><td class="num">${g.nights.size}</td><td class="num">${pct(g.rate)} / ${cents(g.avg)}</td>`
+      + `<td class="num ${tone(g.edge)}">${points(g.edge)}</td><td class="num key ${tone(g.pnl)}">${money(g.pnl)}</td><td class="num ${tone(g.ret)}">${spct(g.ret)}</td>`
+      + `<td><span class="rel ${cls}"><i style="width:${Math.min(100, (Math.abs(g.z) / 4) * 100).toFixed(0)}%"></i></span><span class="small ${cls}-t">${word}</span></td>`
+      + `<td>${stable ? `<span class="ok" aria-label="stable">oui</span>` : `<span class="muted">non</span>`}</td></tr>`;
   }).join("");
-  $("list").innerHTML = head + `<tbody>${body || `<tr><td class="empty" colspan="8">Aucun pari pour ces filtres.</td></tr>`}</tbody>`;
-  $("range").textContent = list.length ? `${N0.format(S.page * PAGE + 1)}-${N0.format(S.page * PAGE + shown.length)} sur ${N0.format(list.length)}` : "0 pari";
+  $("pp").innerHTML = head + `<tbody>${body || `<tr><td class="empty" colspan="10">Rien à montrer.</td></tr>`}</tbody>`;
+}
+
+/* ---------- screen 4: matches ---------- */
+function renderMatches(rows) {
+  const q = S.search.trim().toLowerCase(), st = S.status ? code("status", S.status) : null, Stc = col("status");
+  const keep = rows.filter((i) => (st == null || Stc[i] === st)
+    && (!q || `${val("match", i)} ${val("market", i)} ${val("league_name", i)}`.toLowerCase().includes(q)));
+  const list = games(keep).sort((a, b) => (b.start || 0) - (a.start || 0) || a.match.localeCompare(b.match));
+  const pages = Math.max(1, Math.ceil(list.length / MATCH_PAGE));
+  S.page = Math.min(S.page, pages - 1);
+  const shown = list.slice(S.page * MATCH_PAGE, S.page * MATCH_PAGE + MATCH_PAGE);
+  $("matches").innerHTML = shown.map((g) => {
+    const s = g.stats, unfolded = open.has(g.key), sc = g.score;
+    const score = sc && sc.a != null && g.state !== "pre" ? `<b class="num">${sc.a} – ${sc.b}</b>` : "";
+    return `<article class="mrow card${unfolded ? " unfolded" : ""}"><button type="button" class="mrow-main" data-game="${esc(g.key)}" aria-expanded="${unfolded}">`
+      + `<span class="mdate num">${g.start ? esc(stampFmt.format(g.start)) : "—"}</span>`
+      + `<span class="mname"><span>${esc(g.match)} ${score}</span><small>${esc(g.league)} · ${stateTag(g)}</small></span>`
+      + `<span class="vlist">${versionCounts(g)}</span>`
+      + `<span class="num mcount">${N0.format(g.a.all)} pari${g.a.all > 1 ? "s" : ""}<small>${g.a.open ? `${N0.format(g.a.open)} en cours` : `${N0.format(s.won)} gagnés`}</small></span>`
+      + `<span class="num mpnl ${s.n ? tone(s.pnl) : "muted"}">${s.n ? money(s.pnl) : "—"}</span>`
+      + `<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>`
+      + (unfolded ? `<div class="game-bets">${betsTable(g.rows)}</div>` : "") + `</article>`;
+  }).join("") || `<p class="empty card">Aucun match pour ces filtres.</p>`;
+  $("range").textContent = list.length ? `${N0.format(S.page * MATCH_PAGE + 1)}-${N0.format(S.page * MATCH_PAGE + shown.length)} sur ${N0.format(list.length)} matchs` : "";
   $("prev").disabled = S.page === 0;
   $("next").disabled = S.page >= pages - 1;
 }
 
-// the game's score from the live layer (ESPN), or its kick-off time while nothing is known
-function scoreTag(i) {
-  const sc = D.columns.score ? val("score", i) : null;
-  if (sc && sc !== "À venir") return ` <span class="score${sc.startsWith("En cours") ? " live" : ""}">${esc(sc)}</span>`;
-  const start = val("start_time", i);
-  if (start && val("status", i) === "en cours" && new Date(start) > Date.now()) return ` <span class="score">À venir · ${stampFmt.format(new Date(start))}</span>`;
-  return "";
+/* ---------- screen 5: pivot ---------- */
+function renderPivot(rows) {
+  const dims = [S.g1, S.g2].filter((d, k) => d && (k === 0 || d !== S.g1));
+  const groups = new Map();
+  for (const i of rows) {
+    const key = dims.map((d) => D.columns[d][i]).join("|");
+    if (!groups.has(key)) groups.set(key, { codes: dims.map((d) => D.columns[d][i]), a: blank() });
+    add(groups.get(key).a, i);
+  }
+  const cols = [
+    ...dims.map((d, k) => ({ key: `d${k}`, name: DIMS[d], dim: true })),
+    { key: "n", name: "Paris" }, { key: "rate", name: "Gagnés" }, { key: "avg", name: "Prix moyen" },
+    { key: "edge", name: "Avance" }, { key: "stake", name: "Misé" }, { key: "pnl", name: "Gain ou perte" },
+    { key: "ret", name: "En % du misé" }, { key: "open", name: "En cours" },
+  ];
+  const list = [...groups.values()].map((g) => ({ ...stats(g.a), codes: g.codes }));
+  const sort = S.sort && cols.some((c) => c.key === S.sort.key) ? S.sort : null;
+  list.sort((x, y) => {
+    if (sort && !sort.key.startsWith("d")) return ((x[sort.key] ?? -Infinity) - (y[sort.key] ?? -Infinity)) * sort.dir;
+    const k = sort ? +sort.key.slice(1) : 0, dir = sort ? sort.dir : 1;
+    for (let j = k; j < dims.length + k; j++) { const d = j % dims.length; if (x.codes[d] !== y.codes[d]) return (x.codes[d] - y.codes[d]) * (d === k ? dir : 1); }
+    return 0;
+  });
+  const t = [...groups.values()].reduce((acc, g) => merge(acc, g.a), blank());
+  const head = `<thead><tr>${cols.map((c) => `<th data-key="${c.key}" class="sortable ${c.dim ? "" : "num"}"${sort && sort.key === c.key ? ` aria-sort="${sort.dir > 0 ? "ascending" : "descending"}"` : ""}>${c.name}</th>`).join("")}</tr></thead>`;
+  const cell = (d, name, k) => `<td class="${k === 0 ? "id" : "key"}">${d === "version" ? vchip(name) : esc(name)}</td>`;
+  const line = (r, names, cls = "") => `<tr class="${cls}">${names.map((n, k) => (cls ? `<td class="${k === 0 ? "id" : ""}">${esc(n)}</td>` : cell(dims[k], n, k))).join("")}${figures(r)}</tr>`;
+  const body = list.length
+    ? list.map((r) => line(r, dims.map((d, k) => label(d, D.values[d][r.codes[k]])))).join("") + line(stats(t), ["Total", ...dims.slice(1).map(() => "")], "total")
+    : `<tr><td class="empty" colspan="${cols.length}">Aucun pari pour ces filtres.</td></tr>`;
+  $("pivot").innerHTML = head + `<tbody>${body}</tbody>`;
+}
+
+function figures(r) {
+  const has = r.n > 0;
+  return `<td class="num key">${N0.format(r.n)}</td><td class="num">${has ? pct(r.rate) : "—"}</td><td class="num">${has ? cents(r.avg) : "—"}</td>`
+    + `<td class="num ${has ? tone(r.edge) : ""}">${has ? points(r.edge) : "—"}</td><td class="num">${plain$(r.stake)}</td>`
+    + `<td class="num key ${has ? tone(r.pnl) : ""}">${has ? money(r.pnl) : "—"}</td><td class="num ${has ? tone(r.ret) : ""}">${has ? spct(r.ret) : "—"}</td>`
+    + `<td class="num">${r.open ? N0.format(r.open) : "0"}</td>`;
 }
 
 /* ---------- views and events ---------- */
 function currentView() {
   const v = location.hash.slice(1);
-  return ["tableau", "courbe", "prix", "liste"].includes(v) ? v : "tableau";
+  return v in VIEWS ? v : "soir";
 }
 function showView() {
   const v = currentView();
-  for (const name of ["tableau", "courbe", "prix", "liste"]) $(`view-${name}`).hidden = name !== v;
-  for (const a of document.querySelectorAll(".rail .nav[data-view]")) {
+  for (const name of Object.keys(VIEWS)) $(`view-${name}`).hidden = name !== v;
+  for (const a of document.querySelectorAll(".nav a")) {
     if (a.dataset.view === v) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
   }
+  $("tip").hidden = true;
   render();
+  window.scrollTo({ top: 0 });
 }
 
+function onSeg(id, apply) {
+  $(id).addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    apply(b.dataset.v);
+    S.page = 0;
+    buildControls();
+    render();
+  });
+}
 $("versions").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
@@ -422,17 +734,66 @@ $("versions").addEventListener("click", (e) => {
   S.page = 0;
   render();
 });
-for (const [id, key] of [["from", "from"], ["to", "to"], ["sport", "sport"], ["league", "league"], ["type", "type"], ["band", "band"], ["g1", "g1"], ["g2", "g2"], ["status", "status"]]) {
-  $(id).addEventListener("change", (e) => { S[key] = e.target.value; S.page = 0; if (key === "g1" || key === "g2") S.sort = null; render(); });
+onSeg("period", (v) => { S.period = v; if (v !== "custom") { S.from = ""; S.to = ""; } });
+onSeg("sports", (v) => { S.sport = v; });
+onSeg("pp-side", (v) => { S.ppSide = v; });
+onSeg("pp-depth", (v) => { S.ppDepth = +v; });
+for (const [id, key] of [["league", "league"], ["type", "type"], ["band", "band"], ["delay", "delay"], ["g1", "g1"], ["g2", "g2"], ["status-filter", "status"], ["pp-sort", "ppSort"]]) {
+  $(id).addEventListener("change", (e) => { S[key] = e.target.value; S.page = 0; if (key === "g1" || key === "g2") S.sort = null; buildControls(); render(); });
 }
+for (const id of ["from", "to"]) {
+  $(id).addEventListener("change", (e) => { S[id] = e.target.value; S.period = S.from || S.to ? "custom" : "all"; buildControls(); render(); });
+}
+$("pp-min").addEventListener("change", (e) => { S.ppMin = +e.target.value; render(); });
+$("more").addEventListener("click", () => {
+  const p = $("more-panel"), show = p.hidden;
+  p.hidden = !show;
+  $("more").setAttribute("aria-expanded", String(show));
+});
 $("same").addEventListener("change", (e) => { S.same = e.target.checked; render(); });
 let typing;
 $("search").addEventListener("input", (e) => { clearTimeout(typing); typing = setTimeout(() => { S.search = e.target.value; S.page = 0; render(); }, 150); });
 $("clear").addEventListener("click", () => {
-  Object.assign(S, { versions: [...(D.values.version || [])], from: "", to: "", sport: "", league: "", type: "", band: "", search: "", status: "", page: 0 });
+  Object.assign(S, { versions: [...(D.values.version || [])], period: "all", from: "", to: "", sport: "", league: "", type: "", band: "", delay: "", search: "", status: "", page: 0 });
   buildControls();
   render();
 });
+// a match card or row unfolds its bets
+document.addEventListener("click", (e) => {
+  const g = e.target.closest("[data-game]");
+  if (!g) return;
+  const key = g.dataset.game;
+  if (open.has(key)) open.delete(key); else open.add(key);
+  render();
+});
+$("night").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-step]");
+  if (!b) return;
+  const nights = D.values.night, now = nightNow();
+  const cur = S.night && nights.includes(S.night) ? S.night : nights.includes(now) ? now : nights.at(-1);
+  if (b.dataset.step === "now") S.night = "";
+  else {
+    const k = Math.max(0, Math.min(nights.length - 1, nights.indexOf(cur) + +b.dataset.step));
+    S.night = nights[k] === now ? "" : nights[k];
+  }
+  render();
+});
+$("vcards").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-focus]");
+  if (!b) return;
+  S.focus = S.focus === b.dataset.focus ? "" : b.dataset.focus;
+  render();
+  if (S.focus) $("vdetail").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+});
+// a nugget opens its matches with its filters
+function openSegment(tr) {
+  const seg = JSON.parse(tr.dataset.seg);
+  Object.assign(S, { versions: [seg.v], sport: seg.sport || "", league: seg.league || "", type: seg.market_type || "", band: seg.band || "", delay: seg.delay || "", page: 0, search: "", status: "" });
+  buildControls();
+  location.hash = "#matchs";
+}
+$("pp").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-seg]"); if (tr) openSegment(tr); });
+$("pp").addEventListener("keydown", (e) => { const tr = e.target.closest("tr[data-seg]"); if (tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openSegment(tr); } });
 $("pivot").addEventListener("click", (e) => {
   const th = e.target.closest("th");
   if (!th) return;
@@ -440,28 +801,12 @@ $("pivot").addEventListener("click", (e) => {
   S.sort = S.sort && S.sort.key === key ? { key, dir: -S.sort.dir } : { key, dir: key.startsWith("d") ? 1 : -1 };
   render();
 });
-$("list").addEventListener("click", (e) => {
-  const th = e.target.closest("th");
-  if (!th) return;
-  const key = th.dataset.key;
-  S.listSort = S.listSort.key === key ? { key, dir: -S.listSort.dir } : { key, dir: ["pnl", "price", "stake", "id"].includes(key) ? -1 : 1 };
-  S.page = 0;
-  render();
-});
 $("prev").addEventListener("click", () => { S.page--; render(); });
 $("next").addEventListener("click", () => { S.page++; render(); });
-$("ladders").addEventListener("mousemove", (e) => {
-  const r = e.target.closest("[data-tip]"), tip = $("tip");
-  if (!r) { tip.hidden = true; return; }
-  tip.textContent = r.dataset.tip; tip.hidden = false;
-  tip.style.left = `${e.clientX + 14}px`; tip.style.top = `${e.clientY + 14}px`;
-});
-$("ladders").addEventListener("mouseleave", () => { $("tip").hidden = true; });
-$("theme").addEventListener("click", () => {
-  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-  document.documentElement.dataset.theme = next;
-  localStorage.setItem("theme", next);
-  render();
+document.addEventListener("pointermove", (e) => {
+  const r = e.target.closest && e.target.closest("[data-tip]");
+  if (r) { $("tip").textContent = r.dataset.tip; placeTip(e); }
+  else if (!e.target.closest || !e.target.closest("#curve")) $("tip").hidden = true;
 });
 // asks the server to look for newer data now, then reloads once it has looked (or after 60 s)
 $("reload").addEventListener("click", async () => {
@@ -478,7 +823,7 @@ $("reload").addEventListener("click", async () => {
 });
 window.addEventListener("hashchange", showView);
 let resizing;
-window.addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(() => currentView() === "courbe" && render(), 150); });
+window.addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(() => currentView() === "versions" && render(), 150); });
 
 // new data: the server refreshes data/bets.db every 15 minutes and the live results every 5; the page looks every minute
 setInterval(async () => {
@@ -488,4 +833,4 @@ setInterval(async () => {
   } catch { /* server stopped: keep what is on screen */ }
 }, 60 * 1000);
 
-load().then(showView).catch(() => { $("finding").textContent = "Le serveur ne répond pas. Relance site.cmd."; });
+load().then(showView).catch(() => { $("finding").textContent = "Le serveur ne répond pas. Relance le site depuis le raccourci du bureau."; });

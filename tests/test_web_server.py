@@ -52,3 +52,13 @@ def test_refresh_only_asks_the_thread(site):
     with urllib.request.urlopen(site + "/api/refresh") as r:
         assert r.status == 202
     assert server.wanted.is_set()
+
+
+def test_every_file_the_page_links_is_served(site):
+    import re
+    page = get(site + "/").decode() + get(site + "/style.css").decode()
+    links = set(re.findall(r'(?:href|src)="(/[^"#]*)"|url\((/[^)]+)\)', page))
+    paths = {a or b for a, b in links} - {"/"}
+    assert {"/style.css", "/app.js", "/fonts/inter-latin.woff2"} <= paths
+    for path in paths:
+        assert get(site + path), path

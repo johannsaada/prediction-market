@@ -33,7 +33,7 @@ LIVE = 5 * 60  # results of the open bets and scores (web/live.py)
 HIDDEN = {"market_id", "outcome", "contracts", "rule"}  # used by the live layer, not by the page
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/style.css": ("style.css", "text/css"),
-          "/fonts/public-sans-latin.woff2": ("fonts/public-sans-latin.woff2", "font/woff2")}
+          "/fonts/inter-latin.woff2": ("fonts/inter-latin.woff2", "font/woff2")}
 
 state = {"checked_at": None, "error": None}
 wanted = threading.Event()  # set by /api/refresh: check the release now
