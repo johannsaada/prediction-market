@@ -34,14 +34,15 @@ STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/fonts/public-sans-latin.woff2": ("fonts/public-sans-latin.woff2", "font/woff2")}
 
 state = {"checked_at": None, "error": None}
+wanted = threading.Event()  # set by /api/refresh: check the release now
 cache = {"key": None, "body": None}
 lock = threading.Lock()
 
 
-def gh(*args: str) -> str:
-    token = subprocess.run(["gh", "auth", "token", "-u", ACCOUNT], capture_output=True, text=True, check=True)
+def gh(*args: str, timeout: int = 120) -> str:
+    token = subprocess.run(["gh", "auth", "token", "-u", ACCOUNT], capture_output=True, text=True, check=True, timeout=30)
     env = {**os.environ, "GH_TOKEN": token.stdout.strip()}
-    return subprocess.run(["gh", *args], capture_output=True, text=True, check=True, env=env, timeout=300).stdout
+    return subprocess.run(["gh", *args], capture_output=True, text=True, check=True, env=env, timeout=timeout).stdout
 
 
 def refresh() -> None:
@@ -55,7 +56,7 @@ def refresh() -> None:
                 export(MARKETS, DATA)
         elif not DATA.exists() or not STAMP.exists() or STAMP.read_text() != released:
             with tempfile.TemporaryDirectory() as tmp:
-                gh("release", "download", "db", "-R", REPO, "-p", ASSET, "-D", tmp, "--clobber")
+                gh("release", "download", "db", "-R", REPO, "-p", ASSET, "-D", tmp, "--clobber", timeout=300)
                 part = DATA.with_name(DATA.name + ".part")
                 with gzip.open(Path(tmp) / ASSET) as src, open(part, "wb") as dst:
                     shutil.copyfileobj(src, dst)
@@ -69,9 +70,18 @@ def refresh() -> None:
 
 
 def refresh_loop() -> None:
+    """Checks the release every REFRESH by the wall clock, or at once when asked (button "Recharger").
+
+    Short waits on the wall clock, not one long sleep: after the PC wakes from sleep, a long sleep or a
+    subprocess timeout can be off by hours (on 30 Nov the site stayed on the 23:02 data all night).
+    """
+    last = 0.0
     while True:
-        refresh()
-        time.sleep(REFRESH)
+        if wanted.is_set() or time.time() - last >= REFRESH:
+            wanted.clear()
+            refresh()
+            last = time.time()
+        wanted.wait(30)
 
 
 def connect() -> sqlite3.Connection:
@@ -130,6 +140,9 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/api/meta":
             self.send(200, json.dumps(meta()).encode(), "application/json")
+        elif path == "/api/refresh":  # only asks the refresh thread to look now; changes nothing itself
+            wanted.set()
+            self.send(202, b"{}", "application/json")
         elif path == "/api/bets":
             self.send(200, bets_body(), "application/json", zipped=True)
         elif path in STATIC:

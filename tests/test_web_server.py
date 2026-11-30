@@ -45,3 +45,10 @@ def test_read_only(site):
     with pytest.raises(urllib.error.HTTPError) as e:
         urllib.request.urlopen(urllib.request.Request(site + "/api/bets", data=b"x", method="POST"))
     assert e.value.code == 405
+
+
+def test_refresh_only_asks_the_thread(site):
+    server.wanted.clear()
+    with urllib.request.urlopen(site + "/api/refresh") as r:
+        assert r.status == 202
+    assert server.wanted.is_set()

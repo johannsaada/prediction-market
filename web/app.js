@@ -452,7 +452,19 @@ $("theme").addEventListener("click", () => {
   localStorage.setItem("theme", next);
   render();
 });
-$("reload").addEventListener("click", () => load());
+// asks the server to look for newer data now, then reloads once it has looked (or after 60 s)
+$("reload").addEventListener("click", async () => {
+  const b = $("reload"), before = (await fetch("/api/meta").then((r) => r.json())).checked_at;
+  b.disabled = true; b.textContent = "Mise à jour…";
+  await fetch("/api/refresh");
+  for (let k = 0; k < 30; k++) {
+    await new Promise((ok) => setTimeout(ok, 2000));
+    const meta = await fetch("/api/meta").then((r) => r.json());
+    if (meta.checked_at !== before) break;
+  }
+  b.disabled = false; b.textContent = "Recharger";
+  await load();
+});
 window.addEventListener("hashchange", showView);
 let resizing;
 window.addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(() => currentView() === "courbe" && render(), 150); });
