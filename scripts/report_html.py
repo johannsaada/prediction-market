@@ -11,6 +11,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+from app.analysis.bets import FULL_10_ONLY, full_10
 from scripts.export_predictions import ISRAEL, LEAGUES, load_rows, night_of
 
 OUTPUT = Path("data/pronostics.html")
@@ -94,7 +95,7 @@ const pct = p => (p * 100).toFixed(1).replace('.', ',') + ' %';
 const money = x => (x >= 0 ? '+' : '') + x.toFixed(2).replace('.', ',') + ' $';
 
 function tiles(rows) {
-  const done = rows.filter(r => r.status !== 'open' && !r.no_seller && !r.void);
+  const done = rows.filter(r => r.status !== 'open' && !r.no_seller && !r.void && !r.short);
   const won = done.filter(r => r.pnl > 0).length;
   const games = new Set(rows.map(r => r.game)).size;
   const avg = rows.reduce((s, r) => s + r.p, 0) / (rows.length || 1);
@@ -111,6 +112,7 @@ function row(r) {
     : `<span class="tag ${r.edge >= 0.03 ? 'up' : r.edge <= -0.01 ? 'down' : 'flat'}">${(r.edge >= 0 ? '+' : '') + Math.round(r.edge * 100)} cts</span>`;
   let res = '<span class="tag flat">En attente</span>';
   if (r.void) res = `<span class="tag flat">Annulé, remboursé ${money(r.pnl)}</span>`;
+  else if (r.short && r.status !== 'open') res = `<span class="tag flat">Pas 10 $ en vente, non compté</span>`;
   else if (r.status !== 'open') res = r.pnl > 0 ? `<span class="tag up">Gagné ${money(r.pnl)}</span>` : `<span class="tag down">Perdu ${money(r.pnl)}</span>`;
   const price = r.no_seller ? `<span class="tag warn">Pas de vendeur réel</span>` : (r.ask == null ? '—' : r.ask.toFixed(2).replace('.', ','));
   return `<tr><td class="kind">${r.kind}</td><td>${r.bet}</td>
@@ -163,6 +165,8 @@ async def build() -> None:
             "p": r["p_model"], "ask": r["best_ask"], "edge": None if r["no_seller"] else r["edge"],
             "no_seller": r["no_seller"], "status": r["status"], "pnl": r["pnl"] or 0,
             "void": r["status"] == "closed" and 0.001 < (r["payout"] or 0) < r["contracts"] - 0.001,
+            # v8 counts only the bets where the whole $10 was on sale (same rule as the site and the report)
+            "short": r["strategy"] in FULL_10_ONLY and not full_10(r),
         })
     # Main bets first inside each game, then by our confidence.
     order = {k: i for i, k in enumerate(MAIN)}

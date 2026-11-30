@@ -143,7 +143,7 @@ async def load_rows(strategies: tuple[str, ...] = ("sports_all",)) -> list[dict]
             SELECT pp.strategy, pp.opened_at, pp.event_id, pp.question, pp.cost, pp.contracts, pp.status, pp.pnl, pp.payout,
                    p.start_time, p.event_slug, p.market_type, p.label, p.line,
                    CASE pp.strategy WHEN 'sports_v3' THEN p.p_v3 WHEN 'sports_v4' THEN p.p_v4 WHEN 'sports_v5' THEN p.p_v4 WHEN 'sports_v6' THEN p.p_v6 WHEN 'sports_v7' THEN p.p_v6 WHEN 'sports_v8' THEN p.p_v6 ELSE p.p_model END AS p_model,
-                   p.p_book, p.p_own, p.best_ask,
+                   p.p_book, p.p_own, p.best_ask, p.ask_size,
                    CASE pp.strategy WHEN 'sports_v5' THEN pp.cost / pp.contracts ELSE p.cost END AS unit_cost
             FROM paper_positions pp
             JOIN predictions p ON p.token_id = pp.token_id AND p.taken_at = pp.opened_at
