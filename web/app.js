@@ -820,10 +820,15 @@ async function follow() {
 }
 if (ONLINE) {
   setInterval(follow, FOLLOW_EVERY);
-  // back on the phone after a while: look at once
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && (!followedAt || Date.now() - new Date(followedAt) > 60 * 1000)) follow();
-  });
+  // back on the phone: iOS gives back the page left open (last night's data, timers asleep), so look at once
+  // for a newer run, then at the games
+  const resume = async () => {
+    if (document.hidden) return;
+    await checkData();
+    if (!followedAt || Date.now() - new Date(followedAt) > 60 * 1000) follow();
+  };
+  document.addEventListener("visibilitychange", resume);
+  window.addEventListener("pageshow", (e) => { if (e.persisted) resume(); });
 }
 
 /* ---------- period picker (as in Datadog: shortcuts, a calendar, arrows to move the range) ---------- */
@@ -1048,12 +1053,13 @@ let resizing;
 window.addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout(() => currentView() === "versions" && render(), 150); });
 
 // new data: the server refreshes data/bets.db every 15 minutes and the live results every 5; the page looks every minute
-setInterval(async () => {
+async function checkData() {
   try {
     const meta = await getJSON(API.meta);
     if (meta.data_at !== dataAt || meta.live_at !== liveAt) await load(); else showFresh(meta);
-  } catch { /* server stopped: keep what is on screen */ }
-}, 60 * 1000);
+  } catch { /* server stopped or no network: keep what is on screen */ }
+}
+setInterval(checkData, 60 * 1000);
 
 load().then(showView).catch(() => {
   $("finding").textContent = ONLINE ? "Les données ne se chargent pas. Vérifie la connexion, puis recharge la page."
