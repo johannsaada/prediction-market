@@ -219,6 +219,7 @@ function render() {
   }
   classify();
   document.body.dataset.view = view;
+  showActive(view);
   // "Ce soir" shows one night, so the period does not apply there
   $("rp").hidden = view === "soir";
   if (view === "soir") { $("kpis").hidden = true; renderSoir(); return; }
@@ -347,7 +348,8 @@ function renderSoir() {
   const t = stats(total), list = games(rows);
   const live = list.filter((g) => g.state === "live").length;
   const ranked = [...byVersion].map(([v, a]) => [v, stats(a)]).filter(([, a]) => a.n).sort((a, b) => b[1].pnl - a[1].pnl);
-  const tonight = night === now;
+  // in the morning no bet of the new night exists yet: the last night is the current one
+  const tonight = night === now, current = night === (nights.includes(now) ? now : nights.at(-1));
   $("finding").innerHTML = !rows.length ? "Aucun pari cette nuit pour ces filtres."
     : ranked.length ? `Meilleure version ${tonight ? "ce soir" : "cette nuit"} : <b>${esc(ranked[0][0])}</b> <b class="${tone(ranked[0][1].pnl)}">${money(ranked[0][1].pnl)}</b>`
       + ` sur ${N0.format(ranked[0][1].n)} paris réglés.` : "Aucun pari réglé pour l'instant : les résultats arrivent à la fin des matchs.";
@@ -359,7 +361,7 @@ function renderSoir() {
       <div><div class="night-name">${tonight ? "Ce soir · " : ""}${esc(longDay.format(new Date(night + "T12:00:00Z")))}</div>
       <div class="muted">${live ? `<span class="state live"><i aria-hidden="true"></i>${live} match${live > 1 ? "s" : ""} en direct</span> · ` : ""}${N0.format(list.length)} matchs · ${N0.format(total.all)} paris</div></div>
       <button type="button" class="btn icon" data-step="1" aria-label="Nuit suivante"${k >= nights.length - 1 ? " disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
-      ${tonight ? "" : `<button type="button" class="btn ghost sm" data-step="now">Revenir à ce soir</button>`}
+      ${current ? "" : `<button type="button" class="btn ghost sm" data-step="now">${nights.includes(now) ? "Revenir à ce soir" : "Revenir à la dernière nuit"}</button>`}
     </div>
     <div class="night-total">
       <div class="big num ${t.n ? tone(t.pnl) : ""}">${t.n ? money(t.pnl) : "—"}</div>
@@ -974,6 +976,33 @@ $("more").addEventListener("click", () => {
 $("same").addEventListener("change", (e) => { S.same = e.target.checked; render(); });
 let typing;
 $("search").addEventListener("input", (e) => { clearTimeout(typing); typing = setTimeout(() => { S.search = e.target.value; S.page = 0; render(); }, 150); });
+// the filters that hide bets, always in sight with a way out: on 1 Dec a click in Pépites left only v8 and
+// "moins d'1 h" on the home screen, and the night looked wrong
+function showActive(view) {
+  const all = D.values.version || [];
+  const items = [];
+  if (S.versions.length < all.length) items.push(["versions", S.versions.length ? `Versions : ${S.versions.join(", ")}` : "Aucune version"]);
+  if (S.sport) items.push(["sport", S.sport]);
+  if (S.league) items.push(["league", label("league", S.league)]);
+  if (S.type) items.push(["type", typeLabel(S.type)]);
+  if (S.band) items.push(["band", `Prix ${S.band}`]);
+  if (S.delay) items.push(["delay", `Pris ${S.delay} avant`]);
+  const el = $("active");
+  el.hidden = !items.length;
+  el.innerHTML = items.length ? `<span class="muted">Filtres actifs${view === "soir" ? " sur cette nuit" : ""} :</span>`
+    + items.map(([k, t]) => `<button type="button" class="fchip" data-drop="${k}" aria-label="Retirer le filtre ${esc(t)}">${esc(t)}<span aria-hidden="true">×</span></button>`).join("")
+    + `<button type="button" class="btn text sm" data-drop="all">Tout effacer</button>` : "";
+}
+$("active").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-drop]");
+  if (!b) return;
+  const k = b.dataset.drop;
+  if (k === "all") { $("clear").click(); return; }
+  if (k === "versions") S.versions = [...(D.values.version || [])]; else S[k] = "";
+  S.page = 0;
+  buildControls();
+  render();
+});
 $("clear").addEventListener("click", () => {
   Object.assign(S, { versions: [...(D.values.version || [])], period: "all", from: "", to: "", sport: "", league: "", type: "", band: "", delay: "", search: "", status: "", page: 0 });
   buildControls();

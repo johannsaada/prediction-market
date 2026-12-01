@@ -94,6 +94,13 @@ label select, label input { color: var(--text); font-size: 14px; }
               cursor: pointer; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
 .seg button:hover { color: var(--text); }
 .seg button[aria-pressed="true"] { background: var(--select); color: var(--bg); font-weight: 600; }
+.active { margin-top: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--r);
+          border: 1px solid rgba(245, 158, 11, .4); background: var(--live-bg); font-size: 13px; }
+.fchip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--border-strong);
+         background: var(--surface); color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; }
+.fchip span { color: var(--muted); font-size: 15px; line-height: 1; }
+.fchip:hover { border-color: var(--muted); }
+.fchip:hover span { color: var(--text); }
 /* period picker */
 .rp { position: relative; display: inline-flex; align-items: center; height: 36px; border: 1px solid var(--border-strong);
       border-radius: 10px; background: var(--surface); }
