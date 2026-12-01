@@ -165,15 +165,18 @@ function save() {
   try { localStorage.setItem("filters2", JSON.stringify(keep)); } catch { /* storage refused */ }
 }
 
-// night codes kept by the period: the last 7 or 30 nights with bets, or the chosen range
-function nightRange() {
+// night codes kept by the period: the last N nights with bets ("7", or any number typed), or the chosen range
+function rangeOf(period) {
   const nights = D.values.night || [];
   const last = nights.length - 1;
-  const preset = PRESETS.find(([k]) => k === S.period);
-  if (preset && preset[2]) return [Math.max(0, last - preset[2] + 1), last];
-  if (S.period === "custom") return [S.from ? nights.indexOf(S.from) : 0, S.to ? nights.indexOf(S.to) : last];
+  if (/^\d+$/.test(period)) return [Math.max(0, last - +period + 1), last];
+  if (period === "custom") {
+    const lo = S.from ? nights.findIndex((n) => n >= S.from) : 0, hi = S.to ? nights.findLastIndex((n) => n <= S.to) : last;
+    return lo >= 0 && hi >= lo ? [lo, hi] : [0, last];
+  }
   return [0, last];
 }
+function nightRange() { return rangeOf(S.period); }
 
 // a row filter from the state; withPeriod false keeps every night (the "Ce soir" screen picks its own)
 function matcher(withPeriod = true) {
@@ -833,33 +836,101 @@ if (ONLINE) {
   window.addEventListener("pageshow", (e) => { if (e.persisted) resume(); });
 }
 
-/* ---------- period picker (as in Datadog: shortcuts, a calendar, arrows to move the range) ---------- */
-// [key, name, number of last nights with bets]; "all" and "custom" have no count
-const PRESETS = [["1", "Dernière nuit", 1], ["3", "3 dernières nuits", 3], ["7", "7 dernières nuits", 7], ["14", "14 dernières nuits", 14],
-  ["30", "30 dernières nuits", 30], ["all", "Depuis le début", 0]];
+/* ---------- period picker (as in Datadog: one field with a badge, shortcuts, typed ranges, a calendar) ---------- */
+// [key, badge, name, number of last nights with bets]; "all" has no count. Any number typed ("5j") is a key too.
+const PRESETS = [["1", "1j", "Dernière nuit", 1], ["2", "2j", "2 dernières nuits", 2], ["3", "3j", "3 dernières nuits", 3],
+  ["7", "1s", "7 dernières nuits", 7], ["14", "2s", "14 dernières nuits", 14], ["30", "1m", "30 dernières nuits", 30],
+  ["all", "Tout", "Depuis le début", 0]];
 const WEEKDAYS = ["lu", "ma", "me", "je", "ve", "sa", "di"];
+const MONTHS = ["jan", "fev", "mar", "avr", "mai", "juin", "juil", "aou", "sep", "oct", "nov", "dec"];
 const monthFmt = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
-let pick = null;  // first night clicked in the calendar, waiting for the second
+const CAL_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M3.5 10h17M8 3v4M16 3v4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+let pick = null, active = -1, shown = [];  // first night clicked in the calendar; the row lit by the arrow keys; the rows listed
+
+function rangeText(lo, hi) {
+  const nights = D.values.night;
+  return lo === hi ? nightLabel(nights[lo]) : `${nightLabel(nights[lo])} – ${nightLabel(nights[hi])}`;
+}
+function badgeOf(period, lo, hi) {
+  const preset = PRESETS.find(([k]) => k === period);
+  return preset ? preset[1] : `${hi - lo + 1}j`;
+}
 
 function showRange() {
   if (!D || !D.n) return;
-  const nights = D.values.night, [lo, hi] = nightRange(), last = nights.length - 1;
-  const preset = PRESETS.find(([k]) => k === S.period);
-  $("rp-name").textContent = preset ? preset[1] : `${hi - lo + 1} nuit${hi > lo ? "s" : ""}`;
-  $("rp-dates").textContent = lo === hi ? nightLabel(nights[lo]) : `${nightLabel(nights[lo])} – ${nightLabel(nights[hi])}`;
+  const [lo, hi] = nightRange(), last = D.values.night.length - 1;
+  $("rp-badge").textContent = badgeOf(S.period, lo, hi);
+  if (document.activeElement !== $("rp-input")) $("rp-input").value = rangeText(lo, hi);
   $("rp-prev").disabled = lo <= 0;
   $("rp-next").disabled = hi >= last;
-  if (!$("rp-pop").hidden) drawPicker();
 }
 
-function drawPicker(hover = null) {
+// "30/11", "30.11.2026", "1er déc", "24 nov" -> "YYYY-MM-DD"; without a year, the last one that is not after the last night
+function parseDay(t) {
+  const lastNight = D.values.night.at(-1);
+  let d, m, y;
+  let x = /^(\d{1,2})(?:er)?[/.](\d{1,2})(?:[/.](\d{2,4}))?$/.exec(t);
+  if (x) [d, m, y] = [+x[1], +x[2], x[3]];
+  else if ((x = /^(\d{1,2})(?:er)?\s*([a-z]+)\.?(?:\s+(\d{4}))?$/.exec(t.normalize("NFD").replace(/[\u0300-\u036f]/g, "")))) {
+    m = MONTHS.findIndex((p) => x[2].startsWith(p.slice(0, 3))) + 1;
+    [d, y] = [+x[1], x[3]];
+  } else return null;
+  if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+  y = y ? (+y < 100 ? 2000 + +y : +y) : +lastNight.slice(0, 4);
+  const day = `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  return !x[3] && day > lastNight ? `${y - 1}${day.slice(4)}` : day;
+}
+// "5j", "5", "2s", "1m", "tout", "30/11", "24/11 – 30/11", "24 nov au 1er déc" -> {period} or {lo, hi}; null if not understood
+function parseRange(text) {
+  const t = text.trim().toLowerCase();
+  if (!t) return null;
+  if (t === "tout") return { period: "all" };
+  const n = /^(\d+)\s*(j|n|s|m)?$/.exec(t);
+  if (n) {
+    const count = +n[1] * ({ s: 7, m: 30 }[n[2]] || 1);
+    return count > 0 ? { period: String(count) } : null;
+  }
+  const parts = t.split(/\s*(?:–|—|-|\bau\b|\bà\b)\s*/).filter(Boolean);
+  if (parts.length < 1 || parts.length > 2) return null;
+  const days = parts.map(parseDay);
+  // "24/11 - 28": the end in the same month
+  if (days[0] && days[1] === null && /^\d{1,2}$/.test(parts[1])) days[1] = days[0].slice(0, 8) + parts[1].padStart(2, "0");
+  if (days.includes(null)) return null;
+  const [from, to] = [days[0], days.at(-1)].sort();
+  const nights = D.values.night;
+  const lo = nights.findIndex((x) => x >= from), hi = nights.findLastIndex((x) => x <= to);
+  return lo >= 0 && hi >= lo ? { lo, hi } : { empty: true };
+}
+
+function rows() {
+  // the typed text first when it is not the range already shown, then the shortcuts, then the calendar
+  const text = $("rp-input").value, [lo, hi] = nightRange();
+  const out = [];
+  if (text.trim() && text !== rangeText(lo, hi)) {
+    const r = parseRange(text);
+    if (!r) out.push({ kind: "bad", badge: "?", name: "Pas compris : tape 5j, 2s, 1m ou 24/11 – 30/11" });
+    else if (r.empty) out.push({ kind: "bad", badge: "0j", name: "Aucune nuit de paris dans ces dates" });
+    else {
+      const [a, b] = r.period ? rangeOf(r.period) : [r.lo, r.hi];
+      out.push({ kind: "typed", r, badge: badgeOf(r.period, a, b), name: `Appliquer : ${rangeText(a, b)}` });
+    }
+  }
+  for (const [k, badge, name] of PRESETS) out.push({ kind: "preset", k, badge, name, on: S.period === k });
+  out.push({ kind: "cal", badge: CAL_ICON, name: "Choisir dans le calendrier…" });
+  return out;
+}
+function drawList() {
+  shown = rows();
+  active = Math.min(active, shown.length - 1);
+  $("rp-list").innerHTML = shown.map((r, k) => `<li role="option" id="rp-o${k}" data-row="${k}" class="${r.kind}${k === active ? " lit" : ""}"
+    aria-selected="${!!r.on}"><span class="rp-badge">${r.kind === "cal" ? r.badge : esc(r.badge)}</span><span>${esc(r.name)}</span></li>`).join("");
+  if (active >= 0) $("rp-input").setAttribute("aria-activedescendant", `rp-o${active}`);
+  else $("rp-input").removeAttribute("aria-activedescendant");
+}
+
+function drawCal() {
   const nights = D.values.night, [lo, hi] = nightRange();
-  $("rp-presets").innerHTML = PRESETS.map(([k, name]) =>
-    `<button type="button" data-preset="${k}" aria-pressed="${S.period === k}">${esc(name)}</button>`).join("");
-  $("rp-hint").textContent = pick == null ? "Clique la première nuit, puis la dernière." : `Du ${nightLabel(nights[pick])} : clique la dernière nuit.`;
   const index = new Map(nights.map((n, k) => [n, k]));
-  // the band shown: the chosen range, or the range being picked
-  const [a, b] = pick == null ? [lo, hi] : [Math.min(pick, hover ?? pick), Math.max(pick, hover ?? pick)];
   const first = new Date(nights[0] + "T12:00:00Z"), end = new Date(nights.at(-1) + "T12:00:00Z");
   let html = "";
   for (let m = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), 1, 12)); m <= end;
@@ -869,51 +940,106 @@ function drawPicker(hover = null) {
     for (let d = 1; d <= days; d++) {
       const day = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth(), d, 12)).toISOString().slice(0, 10);
       const k = index.get(day);
-      if (k == null) { cells += `<span class="off">${d}</span>`; continue; }
-      const cls = [k >= a && k <= b ? "in" : "", k === a ? "start" : "", k === b ? "end" : ""].filter(Boolean).join(" ");
-      cells += `<button type="button" data-k="${k}" class="${cls}" aria-label="${esc(longDay.format(new Date(day + "T12:00:00Z")))}" aria-pressed="${k >= a && k <= b}">${d}</button>`;
+      cells += k == null ? `<span class="off">${d}</span>`
+        : `<button type="button" data-k="${k}" aria-label="${esc(longDay.format(new Date(day + "T12:00:00Z")))}">${d}</button>`;
     }
     html += `<div class="rp-month"><div class="rp-mname">${esc(monthFmt.format(m))}</div><div class="rp-grid">`
       + WEEKDAYS.map((w) => `<span class="wd">${w}</span>`).join("") + cells + "</div></div>";
   }
   $("rp-months").innerHTML = html;
+  paintCal(lo, hi);
+}
+// only the classes change while the pointer moves: redrawing the days under it lost the second click
+function paintCal(a, b) {
+  const nights = D.values.night;
+  for (const el of $("rp-months").querySelectorAll("[data-k]")) {
+    const k = +el.dataset.k;
+    el.classList.toggle("in", k >= a && k <= b);
+    el.classList.toggle("start", k === a);
+    el.classList.toggle("end", k === b);
+    el.setAttribute("aria-pressed", String(k >= a && k <= b));
+  }
+  $("rp-hint").textContent = pick == null ? "Clique la première nuit, puis la dernière." : `Du ${nightLabel(nights[pick])} : clique la dernière nuit.`;
 }
 
-function openPicker(show) {
+function openPicker(show, cal = false) {
   $("rp-pop").hidden = !show;
-  $("rp-btn").setAttribute("aria-expanded", String(show));
+  $("rp-input").setAttribute("aria-expanded", String(show));
+  $("rp-list").hidden = cal;
+  $("rp-cal").hidden = !cal;
   pick = null;
-  if (show) drawPicker();
+  active = -1;
+  if (show && cal) drawCal();
+  else if (show) drawList();
+}
+function closePicker() {
+  openPicker(false);
+  $("rp-input").blur();
+  showRange();
 }
 
+function setPeriod(period) {
+  S.period = period; S.from = ""; S.to = ""; S.page = 0;
+  closePicker();
+  buildControls();
+  render();
+}
 function setRange(lo, hi) {
   const nights = D.values.night;
   S.period = "custom"; S.from = nights[lo]; S.to = nights[hi]; S.page = 0;
+  closePicker();
   buildControls();
   render();
 }
+function choose(r) {
+  if (!r || r.kind === "bad") return;
+  if (r.kind === "cal") openPicker(true, true);
+  else if (r.kind === "preset") setPeriod(r.k);
+  else if (r.r.period) setPeriod(r.r.period);
+  else setRange(r.r.lo, r.r.hi);
+}
 
-$("rp-btn").addEventListener("click", () => openPicker($("rp-pop").hidden));
-$("rp-presets").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-preset]");
-  if (!b) return;
-  S.period = b.dataset.preset; S.from = ""; S.to = ""; S.page = 0;
-  openPicker(false);
-  buildControls();
-  render();
+const field = $("rp-input");
+field.addEventListener("focus", () => { field.select(); if ($("rp-pop").hidden) openPicker(true); });
+field.addEventListener("click", () => { if ($("rp-pop").hidden) openPicker(true); });
+field.addEventListener("input", () => {
+  if ($("rp-pop").hidden || !$("rp-cal").hidden) openPicker(true);
+  active = 0;
+  drawList();
 });
+field.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if ($("rp-pop").hidden || !$("rp-cal").hidden) openPicker(true);
+    active = (active + (e.key === "ArrowDown" ? 1 : shown.length - 1)) % shown.length;
+    drawList();
+    $(`rp-o${active}`).scrollIntoView({ block: "nearest" });
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    choose(active >= 0 ? shown[active] : shown.find((r) => r.kind === "typed" || r.kind === "bad"));
+  } else if (e.key === "Escape") {
+    e.preventDefault();
+    closePicker();
+  }
+});
+$("rp-badge").addEventListener("click", () => field.focus());
+// the field keeps the focus while the pointer is in the panel
+$("rp-pop").addEventListener("pointerdown", (e) => e.preventDefault());
+$("rp-list").addEventListener("click", (e) => {
+  const li = e.target.closest("[data-row]");
+  if (li) choose(shown[+li.dataset.row]);
+});
+$("rp-back").addEventListener("click", () => openPicker(true));
 $("rp-months").addEventListener("click", (e) => {
   const b = e.target.closest("[data-k]");
   if (!b) return;
   const k = +b.dataset.k;
-  if (pick == null) { pick = k; drawPicker(k); return; }
-  const lo = Math.min(pick, k), hi = Math.max(pick, k);
-  openPicker(false);
-  setRange(lo, hi);
+  if (pick == null) { pick = k; paintCal(k, k); return; }
+  setRange(Math.min(pick, k), Math.max(pick, k));
 });
 $("rp-months").addEventListener("pointerover", (e) => {
   const b = e.target.closest("[data-k]");
-  if (b && pick != null) drawPicker(+b.dataset.k);
+  if (b && pick != null) paintCal(Math.min(pick, +b.dataset.k), Math.max(pick, +b.dataset.k));
 });
 // the arrows move the range by its own length: 7 nights back, 7 nights forward
 for (const [id, dir] of [["rp-prev", -1], ["rp-next", 1]]) {
@@ -923,8 +1049,7 @@ for (const [id, dir] of [["rp-prev", -1], ["rp-next", 1]]) {
     setRange(nlo, Math.min(last, nlo + len - 1));
   });
 }
-document.addEventListener("pointerdown", (e) => { if (!$("rp-pop").hidden && !e.target.closest("#rp")) openPicker(false); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("rp-pop").hidden) { openPicker(false); $("rp-btn").focus(); } });
+document.addEventListener("pointerdown", (e) => { if (!$("rp-pop").hidden && !e.target.closest("#rp")) closePicker(); });
 
 /* ---------- views and events ---------- */
 function currentView() {
