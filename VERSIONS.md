@@ -20,6 +20,8 @@ Mise : 10 $ par pari, sur tous les marchés de match. Le résultat est donné su
 | **v9.6** | `sports_v96` | 26 nov. | Comme la v9 | Comme la v9 (avance comptée avant frais), mais **seulement si les 10 $ sont en vente** | | 0 | | |
 | **v9.7** | `sports_v97` | 26 nov. | Comme la v9 | Comme la v9.6, **sans les paris à 10-30 c** | | 0 | | |
 | **v9.8** | `sports_v98` | 26 nov. | Comme la v9 | Comme la v9, **sans les paris à 10-30 c** (pas de vérification des 10 $) | | 0 | | |
+| **v9.9** | `sports_v99` | 2 déc. | Comme la v9 | Comme la v9, **seulement si les 10 $ sont en vente et à 50 c ou plus** | | 0 | | |
+| **v8.1** | `sports_v81` | 2 déc. | Même pari que la v8 | Ordre posé **1 c sous le prix affiché**, dans les 75 min avant le match, sans frais ; compte seulement si de vrais vendeurs ont servi les 10 $ | | 0 | | |
 
 Pour comparer les versions, il faut prendre les mêmes nuits, sinon on compare des nuits différentes :
 
@@ -28,6 +30,8 @@ Pour comparer les versions, il faut prendre les mêmes nuits, sinon on compare d
 | Depuis le 15 (5 nuits) | −5,9 % | −5,3 % | −5,3 % | | | |
 | Depuis le 18 (2 nuits) | −8,0 % | −6,6 % | −6,8 % | −3,9 % | −6,7 % | |
 | Nuit du 19 seule | −3,9 % | −2,7 % | −2,7 % | −1,2 % | −3,2 % | −2,7 % |
+
+**Depuis le 2 décembre, toutes les versions ne comptent que les paris où les 10 $ étaient en vente** au prix pris (sinon « pas 10 $ », hors résultats) : un vrai ordre de 10 $ n'aurait pas eu les autres à ce prix.
 
 ## Nuit par nuit (gain ou perte en $, et pour 100 $ misés)
 

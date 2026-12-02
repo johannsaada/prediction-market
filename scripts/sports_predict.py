@@ -74,6 +74,15 @@ nights 21-25 rebuilt after the fact:
 - v9.8: v9 without the bets priced 10 to 30 c, no depth check (-0.6%).
 "--only=strategy,..." places only those strategies (start new versions after the evening run).
 
+v9.9 (strategy "sports_v99", evening run, from 2 Dec) = the v9 rule, only if the best ask holds the
+whole $STAKE and the ask is V99_MIN_ASK or more. Chosen on 1 Dec on the live nights 22-30: v9 at 50 c
+and more was about 0 % (1675 bets), every band below lost (0-30 c: -22 to -28 %; the longshot bias).
+
+v8.1 (strategy "sports_v81", late runs, from 2 Dec) = the v8 pick, bought with a resting order
+V81_UNDER below the ask instead of paying the ask (no fee: the maker pays none), kept until kick-off,
+in the table maker_orders like v5. scripts.maker_fill decides from the real trades how much was filled;
+only the orders filled for the whole $STAKE count. v8 loses about 1 %; 1 c less on a 78 c bet is +1.3 %.
+
 Stopped on 29 Nov (STOPPED, user choice): v2, v3, v5, v6, v9.5 and v9.8 place no more bets.
 Their probabilities are still computed: v4 is built on v3, v7 and v8 on v6.
 
@@ -130,6 +139,10 @@ V95_STRATEGY = "sports_v95"
 V96_STRATEGY, V97_STRATEGY, V98_STRATEGY = "sports_v96", "sports_v97", "sports_v98"
 STOPPED = {STRATEGY, V3_STRATEGY, V5_STRATEGY, V6_STRATEGY, V95_STRATEGY, V98_STRATEGY}
 V97_SKIP = (0.10, 0.30)  # v9.7 / v9.8: no bet when the ask is in this band
+V99_STRATEGY = "sports_v99"
+V99_MIN_ASK = 0.50
+V81_STRATEGY = "sports_v81"
+V81_UNDER = 0.01  # the v8.1 order: one tick under the ask
 MAKER_ORDERS = """
 CREATE TABLE IF NOT EXISTS maker_orders (
     strategy TEXT NOT NULL, taken_at TEXT NOT NULL, token_id TEXT NOT NULL, other_token TEXT,
@@ -568,7 +581,8 @@ async def main() -> None:
     taken_at = now.isoformat()
     v6 = load_v6()
     rows, new_bets = [], {STRATEGY: 0, V3_STRATEGY: 0, V4_STRATEGY: 0, V5_STRATEGY: 0, V6_STRATEGY: 0, V7_STRATEGY: 0,
-                    V8_STRATEGY: 0, V9_STRATEGY: 0, V95_STRATEGY: 0, V96_STRATEGY: 0, V97_STRATEGY: 0, V98_STRATEGY: 0}
+                    V8_STRATEGY: 0, V9_STRATEGY: 0, V95_STRATEGY: 0, V96_STRATEGY: 0, V97_STRATEGY: 0, V98_STRATEGY: 0,
+                    V99_STRATEGY: 0, V81_STRATEGY: 0}
 
     def top(tok: str) -> tuple[float | None, float | None]:
         book = books.get(tok) or {}
@@ -613,24 +627,26 @@ async def main() -> None:
                 conn.execute(f"ALTER TABLE predictions ADD COLUMN {col} {kind}")
         conn.executescript(MAKER_ORDERS)
         held = {(r[0], r[1]) for r in conn.execute(
-            "SELECT strategy, market_id FROM paper_positions WHERE strategy IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "SELECT strategy, market_id FROM paper_positions WHERE strategy IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (STRATEGY, V3_STRATEGY, V4_STRATEGY, V6_STRATEGY, V7_STRATEGY, V8_STRATEGY, V9_STRATEGY, V95_STRATEGY,
-             V96_STRATEGY, V97_STRATEGY, V98_STRATEGY))}
+             V96_STRATEGY, V97_STRATEGY, V98_STRATEGY, V99_STRATEGY))}
         held |= {(r[0], r[1]) for r in conn.execute("SELECT strategy, market_id FROM maker_orders")}
 
-        def post(e, m, idx, tok, other, label, bid, queue):
-            """v5: a resting buy order at the best bid, filled or not decided by scripts.maker_fill."""
-            if V5_STRATEGY in STOPPED or not bid or (V5_STRATEGY, str(m["id"])) in held or (ONLY and V5_STRATEGY not in ONLY):
+        def post(strategy, e, m, idx, tok, other, label, price, queue):
+            """v5 / v8.1: a resting buy order at `price`, filled or not decided by scripts.maker_fill.
+
+            queue: contracts already waiting at that price, served before us."""
+            if strategy in STOPPED or not price or price <= 0 or (strategy, str(m["id"])) in held or (ONLY and strategy not in ONLY):
                 return
-            held.add((V5_STRATEGY, str(m["id"])))
-            new_bets[V5_STRATEGY] += 1
+            held.add((strategy, str(m["id"])))
+            new_bets[strategy] += 1
             conn.execute(
                 """INSERT INTO maker_orders (strategy, taken_at, token_id, other_token, condition_id, event_id,
                    market_id, question, outcome, start_time, end_date, price, contracts, queue)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                (V5_STRATEGY, taken_at, tok, other, m.get("conditionId"), str(e["id"]), str(m["id"]),
+                (strategy, taken_at, tok, other, m.get("conditionId"), str(e["id"]), str(m["id"]),
                  f"{m['question']} -> {label}", "YES" if idx == 0 else "NO", e["startTime"], m.get("endDate"),
-                 bid, STAKE / bid, queue or 0.0),
+                 price, STAKE / price, queue or 0.0),
             )
 
         def place(strategy, e, m, idx, tok, label, cost):
@@ -668,6 +684,11 @@ async def main() -> None:
                 if LATE:
                     if q6 is not None and idx == (0 if q6 >= 0.5 else 1) and not blocked and cheap:
                         place(V8_STRATEGY, e, m, idx, tok, label, cost)
+                        if len(toks) == 2:
+                            # v8.1: the same pick, an order one tick under the ask (on a 1 c book: at the bid, behind its queue)
+                            price = round(ask - V81_UNDER, 4)
+                            post(V81_STRATEGY, e, m, idx, tok, toks[1 - idx], label, price,
+                                 bid_size if abs(price - bid) < 1e-9 else 0.0)
                     rows.append((taken_at, LATE_MODEL, e["slug"], str(m["id"]), tok, idx, label, m.get("sportsMarketType"),
                                  m.get("line"), e["startTime"], p, pb, po, ask, bid, cost,
                                  (p - cost) if cost else None, 0, pv3, alert, ppin, pv4, absents, bid_size, ask_size, pv6))
@@ -690,6 +711,8 @@ async def main() -> None:
                         place(V97_STRATEGY, e, m, idx, tok, label, cost)
                     if not band:
                         place(V98_STRATEGY, e, m, idx, tok, label, cost)
+                    if full and ask >= V99_MIN_ASK - 1e-9:
+                        place(V99_STRATEGY, e, m, idx, tok, label, cost)
                 if idx == pick_v3 and not blocked:
                     place(V3_STRATEGY, e, m, idx, tok, label, cost)
                 if q6 is not None and idx == (0 if q6 >= 0.5 else 1) and not blocked:
@@ -699,7 +722,7 @@ async def main() -> None:
                 if idx == pick_v4 and not blocked:
                     # v5 = the same picks as v4, only the way of buying differs (stopped: post() places nothing).
                     if place(V4_STRATEGY, e, m, idx, tok, label, cost) and len(toks) == 2:
-                        post(e, m, idx, tok, toks[1 - idx], label, bid, bid_size)
+                        post(V5_STRATEGY, e, m, idx, tok, toks[1 - idx], label, bid, bid_size)
                 rows.append((taken_at, MODEL_VERSION, e["slug"], str(m["id"]), tok, idx,
                              labels[idx] if idx < len(labels) else None, m.get("sportsMarketType"),
                              m.get("line"), e["startTime"], p, pb, po, ask, bid, cost,
@@ -719,7 +742,7 @@ async def main() -> None:
           f" | matched {len(events) - len(unmatched)} | modelled markets {len(priced)}"
           f" | new picks v2 {new_bets[STRATEGY]} v3 {new_bets[V3_STRATEGY]} v4 {new_bets[V4_STRATEGY]}"
           f" | v5 orders at our price {new_bets[V5_STRATEGY]} | v6 {new_bets[V6_STRATEGY]} | v7 {new_bets[V7_STRATEGY]}"
-          f" | v8 {new_bets[V8_STRATEGY]} | v9 {new_bets[V9_STRATEGY]} | v9.5 {new_bets[V95_STRATEGY]} | v9.6 {new_bets[V96_STRATEGY]} | v9.7 {new_bets[V97_STRATEGY]} | v9.8 {new_bets[V98_STRATEGY]}{' (late run, until ' + CUTOFF + ')' if LATE else ''}"
+          f" | v8 {new_bets[V8_STRATEGY]} | v9 {new_bets[V9_STRATEGY]} | v9.5 {new_bets[V95_STRATEGY]} | v9.6 {new_bets[V96_STRATEGY]} | v9.7 {new_bets[V97_STRATEGY]} | v9.8 {new_bets[V98_STRATEGY]} | v9.9 {new_bets[V99_STRATEGY]} | v8.1 orders {new_bets[V81_STRATEGY]}{' (late run, until ' + CUTOFF + ')' if LATE else ''}"
           f" | total v2 picks {total_bets}")
     gaps = [abs(r[2] - r[5]) for r in priced if r[5] is not None]
     print(f"  Pinnacle odds: {n_pin} events, {len(gaps)} markets"

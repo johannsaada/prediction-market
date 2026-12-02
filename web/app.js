@@ -26,7 +26,8 @@ const TYPES = {
 // how long before the game the bet was taken (minutes_before), in the order shown
 const DELAYS = [[60, "moins d'1 h"], [180, "1 à 3 h"], [360, "3 à 6 h"], [Infinity, "6 h et plus"]];
 // one colour per version, never green or red (those are the gain and the loss); v4 is the reference, dashed
-const VCOL = { v4: "#94a3b8", v7: "#a78bfa", v8: "#38bdf8", v9: "#f472b6", "v9.6": "#fb923c", "v9.7": "#e8e26a" };
+const VCOL = { v4: "#94a3b8", v7: "#a78bfa", v8: "#38bdf8", "v8.1": "#2dd4bf", v9: "#f472b6", "v9.6": "#fb923c",
+  "v9.7": "#e8e26a", "v9.9": "#a3e635" };
 const SPORT_ORDER = ["Basket", "Foot", "Football US", "Hockey"];
 const MATCH_PAGE = 40;
 const FEW = 30;  // under this many bets, a result is noise: shown in grey

@@ -1,14 +1,16 @@
 """Daily experiment: a morning and an evening run, plus the v8 late runs (GitHub Actions, .github/workflows).
 
 Usage: python -m scripts.daily morning|evening|late|extra
-  morning (07:30 UTC): settle last night (v5 and its orders stopped on 29 Nov), write the sports and outsider
+  morning (07:30 UTC): the last v8.1 orders (maker_fill), settle last night, write the sports and outsider
                        reports, the ranking (classement) and the CLV report to data/reports/,
                        the per-sport money page (data/bilan.html),
                        rebuild the HTML pages and Excel.
   evening (16:00 UTC): refresh markets, record the outsider snapshot, take
-                       tonight's v4, v7, v9, v9.6 and v9.7 picks, the first v8 late run,
+                       tonight's v4, v7, v9, v9.6, v9.7 and v9.9 picks, the first v8 / v8.1 late run,
                        rebuild the HTML.
-  late (every hour): v8 picks on the games starting within 75 minutes, then settle the bets whose market resolved.
+  late (every hour): v8 picks and v8.1 orders on the games starting within 75 minutes, then the v8.1 orders whose
+                     game has started (filled or not, from the real trades: maker_fill), then settle the bets
+                     whose market resolved.
   extra (by hand): only the bets of versions started after the evening run (see STEPS).
 """
 
@@ -19,13 +21,13 @@ from pathlib import Path
 
 REPORTS = Path("data/reports")
 STEPS = {
-    "morning": [("sports_report", "sport"), ("outsider_report", "outsiders"), ("ranking", None), ("bilan_sports", None), ("clv", None),
+    "morning": [("maker_fill", None), ("sports_report", "sport"), ("outsider_report", "outsiders"), ("ranking", None), ("bilan_sports", None), ("clv", None),
                 ("report_html", None), ("export_predictions", None)],
     "evening": [("collect_markets", None), ("snapshot_tonight", None), ("sports_predict", None),
                 ("sports_predict --late", None), ("settle", None), ("report_html", None), ("export_predictions", None)],
-    "late": [("sports_predict --late", None), ("settle", None)],
+    "late": [("sports_predict --late", None), ("maker_fill", None), ("settle", None)],
     # new versions started after tonight's evening run: only their bets, at the current prices
-    "extra": [("sports_predict --only=sports_v96,sports_v97", None), ("report_html", None)],
+    "extra": [("sports_predict --only=sports_v99", None), ("report_html", None)],
 }
 
 

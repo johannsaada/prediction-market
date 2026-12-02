@@ -1,7 +1,8 @@
-"""Model v5: were our resting orders at the best bid really filled?
+"""Models v5 and v8.1: were our resting orders really filled?
 
-Every v5 order (table maker_orders, posted by scripts.sports_predict) is a
-buy order at the best bid, kept until kick-off. It is filled only by real
+Every v5 / v8.1 order (table maker_orders, posted by scripts.sports_predict) is a
+buy order (v5: at the best bid at 18h; v8.1: one tick under the ask, in the last
+75 minutes), kept until kick-off. It is filled only by real
 trades, read from the Polymarket Data API (/v2/trades, taker side of every
 fill), between the moment we posted it and kick-off:
 - a taker selling our outcome at our price or lower, or
@@ -12,8 +13,8 @@ queue) are served first; we get what trades beyond them. Orders that join
 the queue after us come after us. People in the queue who cancel are not
 seen, so the fill is a little pessimistic.
 
-Filled contracts become a normal paper position (strategy sports_v5, no
-fee: the maker pays none), settled with the others by scripts.sports_report.
+Filled contracts become a normal paper position (same strategy, no
+fee: the maker pays none; only a whole $10 fill counts, app.analysis.bets), settled with the others by scripts.sports_report.
 Run it before sports_report.
 """
 
@@ -111,7 +112,7 @@ async def main() -> None:
         history = [dict(r) for r in conn.execute(
             "SELECT substr(taken_at, 1, 10) night, status, contracts, filled, price FROM maker_orders WHERE status != 'resting'")]
 
-    print(f"v5 orders checked now: {len(checked)} | API failures (retried next run): {failed}"
+    print(f"maker orders (v5, v8.1) checked now: {len(checked)} | API failures (retried next run): {failed}"
           f" | still before kick-off: {len(orders) - len(due)}")
     nights = defaultdict(list)
     for h in history:

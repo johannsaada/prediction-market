@@ -2,7 +2,9 @@
 
 Same rules as scripts/sports_report.py: a game cancelled and refunded 50/50 is "annulé", a bet whose
 best ask was more than NO_SELLER above our probability is "carnet vide" (nobody really sold at that
-price); both stay out of the results. v8 only counts the bets where the whole $10 was on sale.
+price); both stay out of the results. Since 2 Dec every version counts only the bets where the whole
+$10 was on sale ("pas 10 $" otherwise): a real $10 order would not have got the others at that price.
+v8.1 buys with a resting order: it counts only when real trades filled the whole $10 (scripts.maker_fill).
 """
 
 import re
@@ -16,15 +18,19 @@ VERSIONS = {
     "sports_v4": ("v4", "p_v4"),
     "sports_v7": ("v7", "p_v6"),
     "sports_v8": ("v8", "p_v6"),
+    "sports_v81": ("v8.1", "p_v6"),
     "sports_v9": ("v9", "p_model"),
     "sports_v96": ("v9.6", "p_model"),
     "sports_v97": ("v9.7", "p_model"),
+    "sports_v99": ("v9.9", "p_model"),
 }
 NO_SELLER = 0.25
 BANDS = ((0.10, "0-10 c"), (0.30, "10-30 c"), (0.50, "30-50 c"), (0.70, "50-70 c"), (2.0, "70 c et plus"))
 SPORTS = {"nba": "Basket", "cbb": "Basket", "cwbb": "Basket", "nfl": "Football US", "cfb": "Football US",
           "nhl": "Hockey"}
-FULL_10_ONLY = {"sports_v8"}
+FULL_10_ONLY = set(VERSIONS)
+MAKER = {"sports_v5", "sports_v81"}  # bought with a resting order: the position holds what was filled
+STAKE = 10.0
 COUNTED = ("gagné", "perdu")  # the other statuses stay out of the results
 # "Heat vs. Cavaliers", "Heat vs. Cavaliers: O/U 238.5", "Heat vs. Cavaliers -> Cavaliers"; not "Spread: Heat (-1.5)"
 TITLE = re.compile(r"^(.+? vs\.? .+?)(?=: | -> |$)")
@@ -85,7 +91,9 @@ def status(row: sqlite3.Row, p: float | None) -> str:
     return settled(row["payout"], row["contracts"], row["pnl"], rule(row, p))
 
 
-def full_10(row: sqlite3.Row) -> bool:
+def full_10(row: sqlite3.Row | dict) -> bool:
+    if row["strategy"] in MAKER:
+        return (row["stake"] if "stake" in row.keys() else row["cost"]) >= STAKE - 1e-6
     return row["ask_size"] is not None and row["ask_size"] >= row["contracts"] - 1e-9
 
 

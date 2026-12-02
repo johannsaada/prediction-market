@@ -41,8 +41,9 @@ from scripts.sports_predict import split_kind
 MIN_GAMES = 10
 NO_SELLER = 0.25
 TIGHT = 0.10
-# The versions shown since 29 Nov (the others stopped); v8 counts only the bets where the whole $10 was on sale.
-MODELS = {"sports_v97": "v9.7", "sports_v96": "v9.6", "sports_v9": "v9", "sports_v8": "v8", "sports_v7": "v7", "sports_v4": "v4"}
+# The versions shown (the others stopped on 29 Nov); each counts only the bets where the whole $10 was on sale.
+MODELS = {"sports_v99": "v9.9", "sports_v97": "v9.7", "sports_v96": "v9.6", "sports_v9": "v9", "sports_v81": "v8.1",
+          "sports_v8": "v8", "sports_v7": "v7", "sports_v4": "v4"}
 HTML = Path("data/classement.html")
 REPORTS = Path("data/reports")
 GROUPS = {"moneyline": "Vainqueur", "spreads": "Handicap", "totals": "Total",
@@ -81,7 +82,7 @@ def load() -> list[dict]:
             SELECT pp.strategy, pp.opened_at, pp.token_id, pp.pnl, pp.payout, pp.contracts, pp.cost, p.ask_size,
                    p.event_slug, p.start_time, p.market_type, p.best_ask, p.best_bid, p.alert,
                    p.p_pin, p.absents,
-                   CASE pp.strategy WHEN 'sports_v3' THEN p.p_v3 WHEN 'sports_v4' THEN p.p_v4 WHEN 'sports_v5' THEN p.p_v4 WHEN 'sports_v6' THEN p.p_v6 WHEN 'sports_v7' THEN p.p_v6 WHEN 'sports_v8' THEN p.p_v6 ELSE p.p_model END AS p
+                   CASE pp.strategy WHEN 'sports_v3' THEN p.p_v3 WHEN 'sports_v4' THEN p.p_v4 WHEN 'sports_v5' THEN p.p_v4 WHEN 'sports_v6' THEN p.p_v6 WHEN 'sports_v7' THEN p.p_v6 WHEN 'sports_v8' THEN p.p_v6 WHEN 'sports_v81' THEN p.p_v6 ELSE p.p_model END AS p
             FROM paper_positions pp
             JOIN predictions p ON p.token_id = pp.token_id AND p.taken_at = pp.opened_at
             WHERE pp.strategy IN ({','.join('?' * len(MODELS))}) AND pp.status = 'closed'
@@ -93,7 +94,7 @@ def load() -> list[dict]:
         if r["best_ask"] - r["p"] > NO_SELLER:
             continue  # empty book
         if r["strategy"] in FULL_10_ONLY and not full_10(r):
-            continue  # v8: the whole $10 was not on sale
+            continue  # the whole $10 was not on sale
         league = r["event_slug"].split("-")[0]
         r.update(league=league, sport=sport(league), type=bet_type(r["market_type"]), won=int(r["pnl"] > 0), night=night_of(r["opened_at"]),
                  game=r["event_slug"].replace("-more-markets", "").replace("-exact-score", "")

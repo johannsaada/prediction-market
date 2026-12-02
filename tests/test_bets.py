@@ -80,3 +80,18 @@ def test_soccer_titles_are_unwrapped():
         conn.execute("INSERT INTO markets (market_id, source, question, event_slug, collected_at)"
                      " VALUES (?, 'polymarket', ?, 'epl-eve-liv-2026-11-29', 'now')", (q, q))
     assert load_bets(conn)[0]["match"] == "Everton FC vs. Liverpool FC"
+
+
+def test_every_version_needs_the_whole_10():
+    # since 2 Dec every version counts only the bets a real $10 order would have got
+    conn = db(
+        ("sports_v4", 0.60, "closed", 1.0, 5.0, 0.60, "nba-lal-bos-2026-11-28"),      # $10 not on sale
+        ("sports_v99", 0.60, "closed", 1.0, 1000.0, 0.60, "nba-lal-bos-2026-11-28"),  # won
+        ("sports_v81", 0.59, "closed", 1.0, None, 0.60, "nba-lal-bos-2026-11-28"),    # order filled for $10
+        ("sports_v81", 0.59, "closed", 1.0, None, 0.60, "nba-lal-bos-2026-11-28"),    # filled for $6 only
+    )
+    conn.execute("UPDATE paper_positions SET cost = 6, contracts = 6 / 0.59, pnl = 6 / 0.59 - 6 WHERE id = 4")
+    bets = load_bets(conn)
+    assert [(b["version"], b["status"]) for b in bets] == \
+        [("v4", "pas 10 $"), ("v9.9", "gagné"), ("v8.1", "gagné"), ("v8.1", "pas 10 $")]
+    assert round(bets[2]["price"], 4) == 0.59
