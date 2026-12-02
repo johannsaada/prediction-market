@@ -1,14 +1,17 @@
 // Site des paris: loads every bet once from /api/bets, then filters and groups them in the browser.
-// Only "gagné" and "perdu" count in the results; "en cours" is shown apart; "annulé", "carnet vide"
-// and "pas 10 $" (v8 without the whole $10 on sale) stay out, as in the morning report.
+// Only "gagné" and "perdu" count in the results; "en cours" is shown apart; "annulé" and "carnet vide" stay out,
+// as in the morning report. The bets without the whole $10 on sale ("pas 10 $") are left out by the filter
+// "10 $ en vente" (S.full), which can also show them, alone or with the others, to compare.
 "use strict";
 
 const COUNTED = new Set(["gagné", "perdu"]);
 const VIEWS = { soir: "Ce soir", versions: "Versions", pepites: "Pépites", matchs: "Matchs", tableau: "Tableau croisé" };
 const DIMS = {
   version: "Version", night: "Nuit", sport: "Sport", league: "Ligue", market_type: "Type de pari", band: "Tranche de prix",
-  delay: "Pris avant le match",
+  delay: "Pris avant le match", depth: "10 $ en vente",
 };
+// S.full: which bets by the $10 rule ("10": only those a real $10 order would have got, as in the results)
+const FULL = [["10", "10 $ en vente (comptés)"], ["all", "Tous les paris"], ["short", "Seulement sans les 10 $"]];
 const TYPES = {
   moneyline: "Vainqueur", spreads: "Handicap", totals: "Total", team_totals: "Total d'une équipe",
   soccer_exact_score: "Score exact", soccer_team_totals: "Total d'une équipe (foot)",
@@ -72,7 +75,7 @@ let dataAt = null, liveAt = null, lastMeta = null;
 let leagueNames = new Map();
 const open = new Set();  // matches unfolded on screen
 const S = Object.assign({
-  versions: null, period: "all", from: "", to: "", sport: "", league: "", type: "", band: "", delay: "",
+  versions: null, period: "all", from: "", to: "", sport: "", league: "", type: "", band: "", delay: "", full: "10",
   g1: "version", g2: "", sort: null, same: false, search: "", status: "", page: 0, night: "", focus: "",
   ppSide: "win", ppDepth: 2, ppMin: 50, ppSort: "z",
 }, stored());
@@ -103,6 +106,10 @@ async function load() {
     const mb = D.columns.minutes_before;
     D.values.delay = [...DELAYS.map((d) => d[1]), "inconnu"];
     D.columns.delay = mb.map((m) => (m == null ? DELAYS.length : DELAYS.findIndex(([top]) => m < top)));
+    // derived column: was the whole $10 on sale; a settled bet without it gets its real result back
+    D.values.depth = ["10 $ en vente", "Moins de 10 $"];
+    D.columns.depth = D.columns.full_10.map((f) => (f ? 0 : 1));
+    for (let i = 0; i < D.n; i++) if (val("status", i) === "pas 10 $") setText("status", i, D.columns.pnl[i] > 0 ? "gagné" : "perdu");
   }
   showFresh(meta);
   buildControls();
@@ -148,6 +155,7 @@ function buildControls() {
   options($("type"), (D.values.market_type || []).map((t) => [t, typeLabel(t)]).sort((a, b) => a[1].localeCompare(b[1], "fr")), "Tous", S.type);
   options($("band"), (D.values.band || []).map((b) => [b, b]), "Toutes", S.band);
   options($("delay"), D.values.delay.map((b) => [b, b]), "Tous", S.delay);
+  options($("full"), FULL, null, S.full);
   options($("g1"), Object.entries(DIMS), null, S.g1);
   options($("g2"), Object.entries(DIMS), "rien", S.g2);
   options($("status-filter"), (D.values.status || []).map((s) => [s, s]), "Tous", S.status);
@@ -157,7 +165,7 @@ function buildControls() {
   options($("pp-sort"), [["z", "Fiabilité"], ["pnl", "Gain ou perte"], ["ret", "% du misé"]], null, S.ppSort);
   $("same").checked = S.same;
   $("search").value = S.search;
-  const extra = ["league", "type", "band", "delay"].filter((k) => S[k]).length;
+  const extra = ["league", "type", "band", "delay"].filter((k) => S[k]).length + (S.full !== "10");
   $("more-count").textContent = extra ? ` · ${extra}` : "";
 }
 
@@ -185,9 +193,10 @@ function matcher(withPeriod = true) {
   const c = (name, v) => (v ? code(name, v) : null);
   const sp = c("sport", S.sport), lg = c("league", S.league), ty = c("market_type", S.type), bd = c("band", S.band), dl = c("delay", S.delay);
   const [lo, hi] = withPeriod ? nightRange() : [0, Infinity];
+  const Dp = col("depth"), full = S.full === "all" ? null : S.full === "short" ? 1 : 0;
   const V = col("version"), Ni = col("night"), Sp = col("sport"), Lg = col("league"), Ty = col("market_type"), Bd = col("band"), Dl = col("delay");
   return (i) => vs.has(V[i]) && Ni[i] >= lo && Ni[i] <= hi && (sp == null || Sp[i] === sp) && (lg == null || Lg[i] === lg)
-    && (ty == null || Ty[i] === ty) && (bd == null || Bd[i] === bd) && (dl == null || Dl[i] === dl);
+    && (ty == null || Ty[i] === ty) && (bd == null || Bd[i] === bd) && (dl == null || Dl[i] === dl) && (full == null || Dp[i] === full);
 }
 
 function blank() { return { n: 0, won: 0, stake: 0, pnl: 0, price: 0, open: 0, all: 0 }; }
@@ -578,7 +587,7 @@ for (let a = 0; a < PP_DIMS.length; a++) for (let b = a + 1; b < PP_DIMS.length;
 let ppCache = { key: null, list: null };
 
 function segments(rows) {
-  const key = JSON.stringify([D.n, liveAt, followedAt, S.versions, S.period, S.from, S.to, S.sport, S.league, S.type, S.band, S.delay, S.ppDepth]);
+  const key = JSON.stringify([D.n, liveAt, followedAt, S.versions, S.period, S.from, S.to, S.sport, S.league, S.type, S.band, S.delay, S.full, S.ppDepth]);
   if (ppCache.key === key) return ppCache.list;
   const combos = [...PP_DIMS.map((d) => [d]), ...(S.ppDepth === 2 ? PP_PAIRS : [])];
   const cols = combos.map((c) => c.map((d) => col(d)));
@@ -801,7 +810,9 @@ async function followBets(open) {
     if (!prices || prices.length !== 2) continue;
     const final = { YES: +prices[0], NO: +prices[1] };
     const payout = contracts * final[outcome], pnl = payout - stake;
-    const status = payout > 0.001 && payout < contracts - 0.001 ? "annulé" : rule || (pnl > 0 ? "gagné" : "perdu");
+    // "pas 10 $" keeps its real result: the filter "10 $ en vente" leaves it out (web/app.js, S.full)
+    const status = payout > 0.001 && payout < contracts - 0.001 ? "annulé"
+      : rule && rule !== "pas 10 $" ? rule : (pnl > 0 ? "gagné" : "perdu");
     const i = rowOf.get(id);
     if (i == null) continue;
     setText("status", i, status);
@@ -1090,7 +1101,7 @@ $("versions").addEventListener("click", (e) => {
 onSeg("sports", (v) => { S.sport = v; });
 onSeg("pp-side", (v) => { S.ppSide = v; });
 onSeg("pp-depth", (v) => { S.ppDepth = +v; });
-for (const [id, key] of [["league", "league"], ["type", "type"], ["band", "band"], ["delay", "delay"], ["g1", "g1"], ["g2", "g2"], ["status-filter", "status"], ["pp-sort", "ppSort"]]) {
+for (const [id, key] of [["league", "league"], ["type", "type"], ["band", "band"], ["delay", "delay"], ["full", "full"], ["g1", "g1"], ["g2", "g2"], ["status-filter", "status"], ["pp-sort", "ppSort"]]) {
   $(id).addEventListener("change", (e) => { S[key] = e.target.value; S.page = 0; if (key === "g1" || key === "g2") S.sort = null; buildControls(); render(); });
 }
 $("pp-min").addEventListener("change", (e) => { S.ppMin = +e.target.value; render(); });
@@ -1113,6 +1124,7 @@ function showActive(view) {
   if (S.type) items.push(["type", typeLabel(S.type)]);
   if (S.band) items.push(["band", `Prix ${S.band}`]);
   if (S.delay) items.push(["delay", `Pris ${S.delay} avant`]);
+  if (S.full !== "10") items.push(["full", FULL.find(([k]) => k === S.full)[1]]);
   const el = $("active");
   el.hidden = !items.length;
   el.innerHTML = items.length ? `<span class="muted">Filtres actifs${view === "soir" ? " sur cette nuit" : ""} :</span>`
@@ -1124,13 +1136,13 @@ $("active").addEventListener("click", (e) => {
   if (!b) return;
   const k = b.dataset.drop;
   if (k === "all") { $("clear").click(); return; }
-  if (k === "versions") S.versions = [...(D.values.version || [])]; else S[k] = "";
+  if (k === "versions") S.versions = [...(D.values.version || [])]; else S[k] = k === "full" ? "10" : "";
   S.page = 0;
   buildControls();
   render();
 });
 $("clear").addEventListener("click", () => {
-  Object.assign(S, { versions: [...(D.values.version || [])], period: "all", from: "", to: "", sport: "", league: "", type: "", band: "", delay: "", search: "", status: "", page: 0 });
+  Object.assign(S, { versions: [...(D.values.version || [])], period: "all", from: "", to: "", sport: "", league: "", type: "", band: "", delay: "", full: "10", search: "", status: "", page: 0 });
   buildControls();
   render();
 });
