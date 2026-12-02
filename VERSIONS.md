@@ -1,68 +1,102 @@
 # Récapitulatif des versions du modèle sports
 
-Arrêté le 20 novembre 2026 au matin, après la nuit du 19.
+Mis à jour le 2 décembre 2026 au soir. Les résultats couvrent les nuits jusqu'au 1er décembre.
 
-Mise : 10 $ par pari, sur tous les marchés de match. Le résultat est donné sur les paris réglés. Les matchs annulés et les carnets vides ne sont pas comptés. Les versions ne se remplacent pas : elles tournent toutes en même temps, et chacune reste figée une fois lancée.
+**Règles de calcul :**
+- **Mise :** 10 $ par pari, sur les marchés de match.
+- **Résultat :** il est donné sur les paris réglés, frais compris.
+- **Paris non comptés :**
+  - les matchs annulés (remboursés 50/50) ;
+  - les carnets vides (personne ne vendait vraiment à ce prix) ;
+  - depuis le 2 décembre, **pour toutes les versions**, les paris où les 10 $ n'étaient pas en vente au prix pris (« pas 10 $ »). Un vrai ordre de 10 $ ne les aurait pas obtenus à ce prix.
+- **Versions :** elles ne se remplacent pas. Elles tournent toutes en même temps, et chacune reste figée une fois lancée. Une amélioration devient une nouvelle version.
 
-## Les versions en un coup d'œil
+## Les versions en cours
 
-| Version | Stratégie | Depuis | Comment on calcule la probabilité | Comment on achète | Paris par nuit | Nuits | Résultat cumulé | Pour 100 $ misés |
-|---|---|---|---|---|---|---|---|---|
-| **v2** | `sports_all` | 12 nov. | Cotes DraftKings (70 %) + nos stats (30 %) | Au prix affiché | tous (~2 000-3 500) | 8 | −17 092 $ | −6,4 $ |
-| **v3** | `sports_v3` | 13 nov. | v2 mélangée avec le prix Polymarket (poids fixés sur la nuit du 12) | Au prix affiché | tous | 7 | −14 178 $ | −5,8 $ |
-| **v4** | `sports_v4` | 15 nov. | Comme la v3, mais avec les cotes Pinnacle (plus précises) quand elles existent | Au prix affiché | tous | 5 | −7 671 $ | −5,3 $ |
-| **v5** | `sports_v5` | 18 nov. | Mêmes paris que la v4 | Ordre posé au meilleur prix d'achat, sans frais ; compte seulement si de vrais vendeurs l'ont servi | ~100 servis sur ~2 400 | 2 | −106 $ | −3,9 $ |
-| **v6** | `sports_v6` | 18 nov. | Comme la v4, mélange recalé par type de pari sur tous les résultats connus | Au prix affiché | tous | 2 | −3 844 $ | −6,7 $ |
-| **v7** | `sports_v7` | 19 nov. | Même pari que la v6 | Au prix affiché, **seulement si l'écart vente/achat est de 2 cents ou moins** | ~500 (≈ 22 %) | 1 | −140 $ | −2,7 $ |
-| **v8** | `sports_v8` | 20 nov. | Même pari que la v7 | Comme la v7, mais **pris dans les 75 minutes avant le match**, à toute heure (prise toutes les heures) | | 0 | | |
-| **v9** | `sports_v9` | 22 nov. | v2, seulement sur les matchs où elle est d'accord avec Polymarket sur le vainqueur (2 cents près) | Au prix affiché, sur les autres marchés du match (handicap, total, score exact…) quand l'écart est de 2 cents ou moins et que le modèle voit 0 à 6 cents d'avance | ~250-500 | 0 | | |
-| **v9.5** | `sports_v95` | 25 nov. | Comme la v9 | Comme la v9, mais l'avance est comptée **après les frais** Polymarket, et seulement si **les 10 $ sont en vente** au prix affiché | ~150 | 0 | | |
-| **v9.6** | `sports_v96` | 26 nov. | Comme la v9 | Comme la v9 (avance comptée avant frais), mais **seulement si les 10 $ sont en vente** | | 0 | | |
-| **v9.7** | `sports_v97` | 26 nov. | Comme la v9 | Comme la v9.6, **sans les paris à 10-30 c** | | 0 | | |
-| **v9.8** | `sports_v98` | 26 nov. | Comme la v9 | Comme la v9, **sans les paris à 10-30 c** (pas de vérification des 10 $) | | 0 | | |
-| **v9.9** | `sports_v99` | 2 déc. | Comme la v9 | Comme la v9, **seulement si les 10 $ sont en vente et à 50 c ou plus** | | 0 | | |
-| **v8.1** | `sports_v81` | 2 déc. | Même pari que la v8 | Ordre posé **1 c sous le prix affiché**, dans les 75 min avant le match, sans frais ; compte seulement si de vrais vendeurs ont servi les 10 $ | | 0 | | |
+| Version | Stratégie | Depuis | Quels paris | Comment on achète | Paris par nuit | Paris comptés | Gagnés | Prix moyen payé | Résultat | Pour 100 $ misés |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **v4** | `sports_v4` | 15 nov. | Tous les marchés de match : cotes Pinnacle ou DraftKings, nos stats et le prix Polymarket mélangés | Au prix affiché | ~4 500 | 42 845 | 76,1 % | 79,9 c | −20 285 $ | −4,7 $ |
+| **v7** | `sports_v7` | 19 nov. | Le pari de la v6 (v4 recalée par type de pari) | Au prix affiché, **seulement si l'écart vente/achat est de 2 c ou moins** | ~1 400 | 14 928 | 74,2 % | 75,1 c | −2 230 $ | −1,5 $ |
+| **v8** | `sports_v8` | 21 nov. | Le pari de la v7 | Comme la v7, mais **pris dans les 75 min avant le match** (prise toutes les heures) | ~1 900 | 20 991 | 76,5 % | 77,3 c | −2 705 $ | −1,3 $ |
+| **v8.1** | `sports_v81` | 2 déc. | Le pari de la v8 | **Ordre posé 1 c sous le prix affiché**, sans frais, gardé jusqu'au match. Il compte seulement si de vrais vendeurs ont servi les 10 $ | | | | | | |
+| **v9** | `sports_v9` | 22 nov. | Matchs où notre modèle v2 et Polymarket sont d'accord sur le vainqueur (à 2 c près) : les autres marchés du match (handicap, total, score exact…) où le modèle voit 0 à 6 c d'avance | Au prix affiché, si l'écart vente/achat est de 2 c ou moins | ~500 | 4 018 | 44,9 % | 46,4 c | −2 145 $ | −5,3 $ |
+| **v9.6** | `sports_v96` | 26 nov. | Comme la v9 | Comme la v9, seulement si les 10 $ sont en vente | ~450 | 2 990 | 44,6 % | 47,1 c | −2 924 $ | −9,8 $ |
+| **v9.7** | `sports_v97` | 26 nov. | Comme la v9, **sans les paris à 10-30 c** | Comme la v9.6 | ~400 | 2 537 | 49,7 % | 52,0 c | −2 082 $ | −8,2 $ |
+| **v9.9** | `sports_v99` | 2 déc. | Comme la v9, **seulement à 50 c ou plus** | Comme la v9.6 | ~200 | | | | | |
 
-Pour comparer les versions, il faut prendre les mêmes nuits, sinon on compare des nuits différentes :
+**Comment lire « Gagnés » et « Prix moyen payé » :** un pari payé 77 c doit gagner plus de 77 fois sur 100 pour rapporter. La v8 gagne 76,5 % de ses paris, mais paie en moyenne 77,3 c : elle perd donc un peu.
 
-| Mêmes nuits | v2 | v3 | v4 | v5 | v6 | v7 |
+**v9 et v9.6 sont devenues identiques.** Depuis que la v9 ne compte que les paris où les 10 $ sont en vente, elle prend exactement les mêmes paris que la v9.6, à partir du 27 nov. Elles ne diffèrent que sur la nuit du 26.
+
+## Mêmes nuits (26 nov. – 1er déc., 6 nuits)
+
+On ne peut comparer les versions que sur les mêmes nuits. Sinon, on compare des matchs différents.
+
+| | v4 | v7 | v8 | v9 | v9.6 | v9.7 |
 |---|---|---|---|---|---|---|
-| Depuis le 15 (5 nuits) | −5,9 % | −5,3 % | −5,3 % | | | |
-| Depuis le 18 (2 nuits) | −8,0 % | −6,6 % | −6,8 % | −3,9 % | −6,7 % | |
-| Nuit du 19 seule | −3,9 % | −2,7 % | −2,7 % | −1,2 % | −3,2 % | −2,7 % |
-
-**Depuis le 2 décembre, toutes les versions ne comptent que les paris où les 10 $ étaient en vente** au prix pris (sinon « pas 10 $ », hors résultats) : un vrai ordre de 10 $ n'aurait pas eu les autres à ce prix.
+| Paris comptés | 21 721 | 8 295 | 11 741 | 3 008 | 2 990 | 2 537 |
+| Résultat | −9 923 $ | −1 261 $ | −1 396 $ | −2 558 $ | −2 924 $ | −2 082 $ |
+| Pour 100 $ misés | −4,6 $ | −1,5 $ | −1,2 $ | −8,5 $ | −9,8 $ | −8,2 $ |
 
 ## Nuit par nuit (gain ou perte en $, et pour 100 $ misés)
 
-| Nuit | v2 | v3 | v4 | v5 | v6 | v7 |
+| Nuit | v4 | v7 | v8 | v9 | v9.6 | v9.7 |
 |---|---|---|---|---|---|---|
-| 12 nov. | −1 141 (−5,1 %) | | | | | |
-| 13 nov. | −1 860 (−6,2 %) | −1 694 (−5,7 %) | | | | |
-| 14 nov. | −5 543 (−7,8 %) | −4 825 (−6,9 %) | | | | |
-| 15 nov. | −1 300 (−4,4 %) | −1 170 (−4,0 %) | −1 183 (−4,1 %) | | | |
-| 16 nov. | −2 001 (−7,6 %) | −2 005 (−7,7 %) | −1 934 (−7,4 %) | | | |
-| 17 nov. | −608 (−2,0 %) | −651 (−2,2 %) | −609 (−2,0 %) | | | |
-| 18 nov. | −3 781 (−10,4 %) | −3 246 (−9,0 %) | −3 352 (−9,3 %) | −94 (−5,3 %) | −3 165 (−8,8 %) | |
-| 19 nov. | −859 (−3,9 %) | −587 (−2,7 %) | −593 (−2,7 %) | −12 (−1,2 %) | −679 (−3,2 %) | −140 (−2,7 %) |
+| 20 nov. | −981 (−4,2 %) | −142 (−2,6 %) | | | | |
+| 21 nov. | −1 538 (−3,4 %) | +121 (+0,6 %) | −132 (−0,7 %) | | | |
+| 22 nov. | −618 (−1,9 %) | −179 (−1,5 %) | −223 (−1,0 %) | −491 (−17,8 %) | | |
+| 23 nov. | −1 372 (−5,0 %) | −82 (−1,0 %) | −264 (−2,2 %) | +1 024 (+38,2 %) | | |
+| 24 nov. | −2 735 (−7,7 %) | −464 (−2,9 %) | −382 (−2,1 %) | −120 (−2,6 %) | | |
+| 25 nov.* | | | −308 (−1,5 %) | | | |
+| 26 nov. | −996 (−4,4 %) | −258 (−2,9 %) | −17 (−0,2 %) | −483 (−20,5 %) | −849 (−38,9 %) | −572 (−30,9 %) |
+| 27 nov. | −1 748 (−4,8 %) | −840 (−5,2 %) | −358 (−1,7 %) | −700 (−11,5 %) | −700 (−11,5 %) | −424 (−8,3 %) |
+| 28 nov. | −3 343 (−5,1 %) | +78 (+0,3 %) | −570 (−1,5 %) | −1 191 (−11,9 %) | −1 191 (−11,9 %) | −849 (−10,1 %) |
+| 29 nov. | −1 778 (−3,4 %) | −41 (−0,2 %) | +119 (+0,4 %) | −352 (−6,1 %) | −352 (−6,1 %) | −100 (−2,0 %) |
+| 30 nov. | −620 (−4,1 %) | −152 (−2,4 %) | −119 (−1,9 %) | −73 (−2,9 %) | −73 (−2,9 %) | −221 (−10,2 %) |
+| 1er déc. | −1 439 (−5,7 %) | −48 (−0,5 %) | −451 (−3,9 %) | +240 (+7,4 %) | +240 (+7,4 %) | +85 (+2,9 %) |
+
+\* Les paris du soir du 25 nov. ont été perdus : l'envoi de la base sur GitHub a échoué. Seuls ceux de la v8, pris pendant la nuit, sont restés. Depuis, l'envoi réessaie et garde une copie de secours.
 
 Les chiffres d'une nuit peuvent encore bouger un peu, le temps que Polymarket règle les derniers marchés.
 
-## Ce qu'on a appris, version par version
+## Les versions arrêtées
 
-- **v2 → v3 :** mélanger notre modèle avec le prix Polymarket aide un peu, et c'est régulier : la v3 bat la v2 la plupart des nuits.
-- **v3 → v4 :** les cotes Pinnacle changent très peu de choses. Elles sont presque identiques à celles de DraftKings (écart moyen de 0,4 %).
-- **v5 :** on n'arrive pas à acheter moins cher en posant un ordre. Seulement 1 % des contrats sont servis, et pour 88 % des ordres, personne ne vend à ce prix avant le match.
-- **v6 :** elle est un tout petit peu plus précise que la v4 sur le papier, mais elle prend presque les mêmes paris (99,3 % identiques). Le résultat est donc quasi identique.
-- **v7 :** c'est la première version qui choisit ses paris. Le but est de perdre moins, pas de gagner. Il faut plusieurs nuits avant de conclure.
+Elles ont été arrêtées le 29 nov., au choix de l'utilisateur. Leurs probabilités sont toujours calculées, parce que v4, v7 et v8 sont construites dessus. Elles ne prennent plus de paris.
 
-**Leçon principale :** notre modèle ne bat pas le prix Polymarket. On perd à peu près ce que coûte l'écart entre prix d'achat et prix de vente. Quand le modèle contredit le marché, c'est en général le marché qui a raison : ces paris-là perdaient −25 %.
+| Version | Stratégie | Période | Idée | Résultat | Pourquoi arrêtée |
+|---|---|---|---|---|---|
+| **v2** | `sports_all` | 12-28 nov. | Cotes DraftKings (70 %) + nos stats (30 %), tous les marchés | −6,4 % jusqu'au 19 nov. | Moins bonne que la v4 |
+| **v3** | `sports_v3` | 13-28 nov. | v2 mélangée avec le prix Polymarket | −5,8 % jusqu'au 19 nov. | La v4 fait pareil, avec Pinnacle |
+| **v5** | `sports_v5` | 18-28 nov. | Paris de la v4, ordre posé au meilleur prix d'achat à 18 h | 1 % des contrats servis | Personne ne vend à ce prix à 18 h |
+| **v6** | `sports_v6` | 18-28 nov. | v4 recalée par type de pari | −6,7 % jusqu'au 19 nov. | 99,3 % des mêmes paris que la v4 ; la v7 la filtre |
+| **v9.5** | `sports_v95` | 25-28 nov. | v9, avance comptée après frais, 10 $ en vente | | Trop proche de la v9.6 |
+| **v9.8** | `sports_v98` | 26-28 nov. | v9 sans les paris à 10-30 c, sans vérifier les 10 $ | | Pas d'intérêt pour l'utilisateur |
+
+## Ce qu'on a appris
+
+- **Notre modèle ne bat pas le prix Polymarket.** Le taux de gain est presque toujours égal au prix payé. On perd à peu près l'écart d'achat et les frais. Quand le modèle contredit le marché, c'est en général le marché qui a raison : ces paris-là perdaient −25 %.
+- **Choisir des carnets serrés aide (v7, v8).** On passe de −4,7 % (v4) à environ −1,3 %. La v8 est la plus régulière : 10 nuits sur 11 entre −2,2 % et +0,4 %. Il lui manque environ 1 c par pari pour passer au-dessus de zéro. C'est l'idée de la v8.1.
+- **Les paris pas chers perdent beaucoup** (toutes versions sauf v4, jusqu'au 30 nov.) :
+
+  | Prix | Résultat |
+  |---|---|
+  | 0-10 c | −22 % |
+  | 10-30 c | −27 % |
+  | 30-50 c | −10 % |
+  | 50-70 c | −2 % |
+  | 70 c et plus | −0,5 % |
+
+  Exemple : un pari à 5 c gagne 4 fois sur 100, pas 5. C'est un biais connu des marchés de paris (les outsiders sont trop chers).
+- **Toute la perte de la v9 vient des paris sous 50 c.** À 50 c et plus, elle était à zéro (1 675 paris, −4 $). Sous 50 c, elle perdait −3 654 $ sur 2 743 paris. C'est l'idée de la v9.9.
+- **La v9 a des nuits très irrégulières :** +38 % le 23 nov., −20 % le 26. Sa seule grosse nuit gagnante est venue d'environ 28 paris sur le championnat saoudien.
+- **Acheter moins cher avec un ordre posé ne marche pas à 18 h (v5)** : 1 % des contrats servis. La v8.1 refait l'essai juste avant le match, quand il y a plus d'échanges.
 
 ## Pistes pour la suite
 
-| Piste | Idée | Ce qu'il faut |
+| Piste | Idée | État |
 |---|---|---|
-| Parier juste avant le match | Avoir une info aussi fraîche que celle du marché (absents, compositions) | Plusieurs prises par soir, PC allumé |
-| Suivre Pinnacle | Parier quand Pinnacle bouge et que Polymarket n'a pas encore suivi | Prises fréquentes, plus de crédits API |
-| Ordre entre achat et vente | Payer 55 au lieu de 60, en passant devant la file d'attente | Test sur les vrais échanges d'abord |
-| Couper des sports | NBA, basket NCAA, football NCAA sont candidats | Décision vers le 27 novembre |
+| **v8.1** | Payer 1 c de moins que la v8 avec un ordre posé | Lancée le 2 déc. |
+| **v9.9** | v9 sans les paris sous 50 c | Lancée le 2 déc. |
+| **v10** | Nouvelles de dernière minute : compositions du foot environ 1 h avant, blessés NBA et NFL (ESPN). On parie quand la nouvelle est sortie mais que le prix n'a pas encore bougé | À construire |
+| Résumé Telegram | Le résumé de la nuit sur le téléphone, chaque matin | En attente du token du bot |
+| Couper des sports | Football US NCAA (−7,9 %), NBA, basket NCAA | Pas décidé |
