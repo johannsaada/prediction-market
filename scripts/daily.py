@@ -26,8 +26,8 @@ STEPS = {
     "evening": [("collect_markets", None), ("snapshot_tonight", None), ("sports_predict", None),
                 ("sports_predict --late", None), ("settle", None), ("report_html", None), ("export_predictions", None)],
     "late": [("sports_predict --late", None), ("maker_fill", None), ("settle", None)],
-    # new versions started after tonight's evening run: only their bets, at the current prices
-    "extra": [("sports_predict --only=sports_v99", None), ("report_html", None)],
+    # a new version started after tonight's evening run (here v7.1: a copy of the v7 bets it keeps)
+    "extra": [("start_v71", None), ("settle", None), ("report_html", None)],
 }
 
 
