@@ -17,8 +17,10 @@ from scripts.export_predictions import LEAGUES, night_of
 VERSIONS = {
     "sports_v4": ("v4", "p_v4"),
     "sports_v7": ("v7", "p_v6"),
+    "sports_v71": ("v7.1", "p_v6"),
     "sports_v8": ("v8", "p_v6"),
     "sports_v81": ("v8.1", "p_v6"),
+    "sports_v82": ("v8.2", "p_v6"),
     "sports_v9": ("v9", "p_model"),
     "sports_v96": ("v9.6", "p_model"),
     "sports_v97": ("v9.7", "p_model"),
