@@ -83,6 +83,12 @@ V81_UNDER below the ask instead of paying the ask (no fee: the maker pays none),
 in the table maker_orders like v5. scripts.maker_fill decides from the real trades how much was filled;
 only the orders filled for the whole $STAKE count. v8 loses about 1 %; 1 c less on a 78 c bet is +1.3 %.
 
+Fill check (from 3 Dec, every bet bought at the ask): the books are read once, then the bets are decided.
+A real order would reach the book a moment later. RECHECK_DELAY seconds after the read, the books of the
+bet tokens are read again and $STAKE is walked down the asks: the cost per contract (fee included) and
+the dollars that found a seller go to the table fill_checks. Measured, not used yet: it says how far
+the paper price is from what a real order would have paid.
+
 Stopped on 29 Nov (STOPPED, user choice): v2, v3, v5, v6, v9.5 and v9.8 place no more bets.
 Their probabilities are still computed: v4 is built on v3, v7 and v8 on v6.
 
@@ -99,6 +105,7 @@ import json
 import math
 import re
 import sys
+import time
 import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -151,6 +158,17 @@ CREATE TABLE IF NOT EXISTS maker_orders (
     queue REAL NOT NULL,             -- contracts already waiting at our price when we posted
     status TEXT NOT NULL DEFAULT 'resting',  -- resting / filled / partial / unfilled
     filled REAL, traded REAL, checked_at TEXT,
+    PRIMARY KEY (strategy, market_id)
+);
+"""
+RECHECK_DELAY = 3.0  # seconds between the book read and the fill check
+FILL_CHECKS = """
+CREATE TABLE IF NOT EXISTS fill_checks (
+    strategy TEXT NOT NULL, market_id TEXT NOT NULL, token_id TEXT NOT NULL, taken_at TEXT NOT NULL,
+    delay_s REAL NOT NULL,           -- seconds from the book read to the second read
+    ask REAL, cost REAL,             -- what the paper bet paid (cost = ask + fee)
+    ask_now REAL, cost_now REAL,     -- the second read: best ask, and cost per contract of $STAKE walked down the asks
+    filled REAL,                     -- dollars of the $STAKE that found a seller on the second read
     PRIMARY KEY (strategy, market_id)
 );
 """
@@ -577,8 +595,10 @@ async def main() -> None:
     tokens = [str(t) for _, m, *_ in priced for t in parse_list(m.get("clobTokenIds"))]
     async with ClobClient() as clob:
         books = {b["asset_id"]: b for b in await clob.get_books(tokens)}
+    read_at = time.monotonic()
 
     taken_at = now.isoformat()
+    placed = []  # (strategy, market_id, token, ask, cost, fee rate) of the bets bought at the ask, for the fill check
     v6 = load_v6()
     rows, new_bets = [], {STRATEGY: 0, V3_STRATEGY: 0, V4_STRATEGY: 0, V5_STRATEGY: 0, V6_STRATEGY: 0, V7_STRATEGY: 0,
                     V8_STRATEGY: 0, V9_STRATEGY: 0, V95_STRATEGY: 0, V96_STRATEGY: 0, V97_STRATEGY: 0, V98_STRATEGY: 0,
@@ -661,6 +681,7 @@ async def main() -> None:
                 (strategy, uuid.uuid4().hex, taken_at, str(e["id"]), str(m["id"]),
                  f"{m['question']} -> {label}", tok, "YES" if idx == 0 else "NO", STAKE / cost, STAKE, m.get("endDate")),
             )
+            placed.append((strategy, str(m["id"]), tok, top(tok)[0], cost, fee_rate(m)))
             return 1
 
         for e, m, p0, pb0, po0, pp0, absents in priced:
@@ -738,6 +759,12 @@ async def main() -> None:
         else:
             conn.commit()
 
+    if not DRY:
+        try:
+            await recheck(placed, read_at, taken_at)
+        except Exception as exc:  # the bets are saved; a failed check only loses the measure
+            print(f"  fill check failed: {exc!r}")
+
     print(f"{taken_at} | pre-game events {len(events)} ({total_markets} markets)"
           f" | matched {len(events) - len(unmatched)} | modelled markets {len(priced)}"
           f" | new picks v2 {new_bets[STRATEGY]} v3 {new_bets[V3_STRATEGY]} v4 {new_bets[V4_STRATEGY]}"
@@ -757,6 +784,46 @@ async def main() -> None:
         print(f"    {slug}: {why}")
     if no_model:
         print(f"  no odds/stats ({len(no_model)}): {', '.join(no_model[:12])}")
+
+
+def walk(book: dict, rate: float, stake: float = STAKE) -> tuple[float | None, float]:
+    """$stake walked down the asks: (cost per contract with the taker fee, dollars that found a seller)."""
+    spent = got = 0.0
+    for level in reversed(book.get("asks") or []):  # best ask last
+        price = float(level["price"])
+        unit = price + rate * price * (1 - price)
+        take = min(float(level["size"]), (stake - spent) / unit)
+        spent, got = spent + take * unit, got + take
+        if spent >= stake - 1e-9:
+            break
+    return (spent / got if got else None), spent
+
+
+async def recheck(placed: list, read_at: float, taken_at: str) -> None:
+    """Read the books of the bets again RECHECK_DELAY seconds after the first read (table fill_checks)."""
+    if not placed:
+        return
+    await asyncio.sleep(max(0.0, read_at + RECHECK_DELAY - time.monotonic()))
+    async with ClobClient() as clob:
+        books = {b["asset_id"]: b for b in await clob.get_books(sorted({t for _, _, t, *_ in placed}))}
+    delay = time.monotonic() - read_at
+    rows, by = [], defaultdict(lambda: [0, 0.0, 0])
+    for strategy, market_id, tok, ask, cost, rate in placed:
+        book = books.get(tok) or {}
+        asks = book.get("asks") or []
+        cost_now, filled = walk(book, rate)
+        rows.append((strategy, market_id, tok, taken_at, delay, ask, cost,
+                     float(asks[-1]["price"]) if asks else None, cost_now, filled))
+        if cost_now is not None:
+            b = by[strategy]
+            b[0] += 1; b[1] += cost_now - cost; b[2] += filled >= STAKE - 1e-6
+    with connect() as conn:
+        conn.executescript(FILL_CHECKS)
+        conn.executemany("INSERT OR REPLACE INTO fill_checks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", rows)
+        conn.commit()
+    print(f"  fill check after {delay:.1f} s: " + " | ".join(
+        f"{k.replace('sports_', '')} {n} bets, {100 * d / n:+.2f} c, whole $10 {100 * f / n:.0f}%"
+        for k, (n, d, f) in sorted(by.items())))
 
 
 if __name__ == "__main__":
