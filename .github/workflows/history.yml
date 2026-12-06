@@ -1,0 +1,46 @@
+# Soccer history for our own model (scripts.games_history): every game of football-data.co.uk since 2005-06,
+# score, match stats and odds, into games.db. Started by hand only, no schedule. football-data.co.uk is blocked
+# on the home network (ISP filter on betting sites), so the download runs here. games.db.gz and the raw files
+# (games_raw.zip, so a later run only downloads the current season) go to the release "db".
+name: history
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: history
+  cancel-in-progress: false
+
+permissions:
+  contents: write     # upload the release assets
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Raw files of the last run
+        run: |
+          mkdir -p data
+          if gh release download db -p games_raw.zip -D . --clobber; then unzip -q -o games_raw.zip -d data; fi
+
+      - run: python -m scripts.games_history
+
+      - name: Upload
+        run: |
+          gzip -c data/games.db > games.db.gz
+          (cd data && zip -q -r ../games_raw.zip games_raw)
+          for i in 1 2 3 4 5; do gh release upload db games.db.gz games_raw.zip --clobber && exit 0; sleep 30; done
+          exit 1
