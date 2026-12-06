@@ -7,6 +7,10 @@ a step toward the score (gradient of the Poisson likelihood, step K). At each ne
 toward 0 (SHRINK) and a team new in the league starts at NEW. Goals: two Poisson laws with the Dixon-Coles
 correction of the low scores (RHO). Probabilities of 1X2 and over/under 2.5 come from the score grid.
 
+Shots (MIX < 1, "--shots"): the ratings step toward a mix of the goals and of the shots on target turned
+into goals at the league's rate (MIX * goals + (1 - MIX) * conv * shots on target). Shots on target say more
+about the strength of a team than its goals (fewer, luckier); a poor man's xG, in the files of the main leagues.
+
 The settings are chosen on the seasons up to TRAIN_END only; the test seasons (TEST) are read once.
 Rule set before the test (6 Dec): the model "beats Pinnacle" in a league only if its log loss on the 1X2 is
 lower than that of the Pinnacle closing price (margin removed) on BOTH test seasons. The second question:
@@ -16,6 +20,7 @@ w fitted on the training seasons, must lower the log loss on the test seasons.
   python -m scripts.own_model [path to games.db]
 """
 
+import json
 import math
 import sqlite3
 import sys
@@ -54,8 +59,9 @@ def markets(lh: float, la: float, rho: float) -> dict[str, float]:
 
 
 class League:
-    def __init__(self, k: float, shrink: float, new: float):
-        self.k, self.shrink, self.new = k, shrink, new
+    def __init__(self, k: float, shrink: float, new: float, mix: float = 1.0):
+        self.k, self.shrink, self.new, self.mix = k, shrink, new, mix
+        self.goals, self.on_target = 300.0, 1000.0  # running totals: goals per shot on target
         self.att, self.dfn = {}, {}
         self.base, self.home = math.log(1.35), 0.25
         self.season, self.teams_last, self.teams_now = None, set(), set()
@@ -78,7 +84,11 @@ class League:
         return (math.exp(self.base + self.home + self.att[h] - self.dfn[a]),
                 math.exp(self.base + self.att[a] - self.dfn[h]))
 
-    def update(self, h: str, a: str, hg: int, ag: int) -> None:
+    def update(self, h: str, a: str, hg: int, ag: int, hst: int | None = None, ast: int | None = None) -> None:
+        if self.mix < 1 and hst is not None and ast is not None:
+            conv = self.goals / self.on_target
+            self.goals, self.on_target = self.goals + hg + ag, self.on_target + hst + ast
+            hg, ag = self.mix * hg + (1 - self.mix) * conv * hst, self.mix * ag + (1 - self.mix) * conv * ast
         lh, la = self.expect(h, a)
         eh, ea = hg - lh, ag - la
         k = self.k
@@ -93,28 +103,29 @@ class League:
 def load(path: str) -> list[dict]:
     c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     rows = c.execute("""SELECT g.game_id, g.league, g.season, g.date, g.home, g.away, g.hg, g.ag,
-                               p.o1, p.ox, p.o2, ou.o1, ou.o2
+                               p.o1, p.ox, p.o2, ou.o1, ou.o2, g.stats
                         FROM games g
                         LEFT JOIN odds p ON p.game_id = g.game_id AND p.book = 'pinnacle' AND p.market = '1x2' AND p.moment = 'close'
                         LEFT JOIN odds ou ON ou.game_id = g.game_id AND ou.book = 'pinnacle' AND ou.market = 'ou' AND ou.moment = 'close'
                         WHERE g.hg IS NOT NULL AND g.ag IS NOT NULL
                         ORDER BY g.date, g.game_id""").fetchall()
     return [dict(id=r[0], league=r[1], season=season_key(r[2], r[3]), date=r[3], home=r[4], away=r[5], hg=r[6],
-                 ag=r[7], pin=(r[8], r[9], r[10]) if r[8] else None, pou=(r[11], r[12]) if r[11] else None) for r in rows]
+                 ag=r[7], pin=(r[8], r[9], r[10]) if r[8] else None, pou=(r[11], r[12]) if r[11] else None,
+                 hst=(st := json.loads(r[13]) if r[13] else {}).get("HST"), ast=st.get("AST")) for r in rows]
 
 
-def walk(games: list[dict], k: float, shrink: float, new: float, rho: float):
+def walk(games: list[dict], k: float, shrink: float, new: float, rho: float, mix: float = 1.0):
     """Predict every game before reading it. Yields (game, (lh, la)) for the games after each league's first season."""
     leagues, first = {}, {}
     for g in games:
-        lg = leagues.get(g["league"]) or leagues.setdefault(g["league"], League(k, shrink, new))
+        lg = leagues.get(g["league"]) or leagues.setdefault(g["league"], League(k, shrink, new, mix))
         first.setdefault(g["league"], g["season"])
         lg.start(g["season"])
         lg.rating(g["home"])
         lg.rating(g["away"])
         if g["season"] != first[g["league"]]:
             yield g, lg.expect(g["home"], g["away"])
-        lg.update(g["home"], g["away"], g["hg"], g["ag"])
+        lg.update(g["home"], g["away"], g["hg"], g["ag"], g["hst"], g["ast"])
 
 
 def is_train(season: str) -> bool:
@@ -139,9 +150,9 @@ def fair(odds: tuple) -> list[float]:
     return [x / s for x in inv]
 
 
-def logloss(games: list[dict], k: float, shrink: float, new: float, rho: float) -> float:
+def logloss(games: list[dict], k: float, shrink: float, new: float, rho: float, mix: float = 1.0) -> float:
     tot = n = 0
-    for g, (lh, la) in walk(games, k, shrink, new, rho):
+    for g, (lh, la) in walk(games, k, shrink, new, rho, mix):
         if is_train(g["season"]):
             m = markets(lh, la, rho)
             tot -= math.log(max(1e-9, (m["H"], m["D"], m["A"])[outcome(g)]))
@@ -179,9 +190,9 @@ def blend(pin: list[float], mod: list[float], w: float) -> list[float]:
     return [x / s for x in e]
 
 
-def evaluate(games: list[dict], k: float, shrink: float, new: float, rho: float) -> None:
+def evaluate(games: list[dict], k: float, shrink: float, new: float, rho: float, mix: float = 1.0) -> None:
     rows = []  # (league, test season or None, train?, model probs, pinnacle fair, outcome, pinnacle odds, ou)
-    for g, (lh, la) in walk(games, k, shrink, new, rho):
+    for g, (lh, la) in walk(games, k, shrink, new, rho, mix):
         if not g["pin"]:
             continue
         m = markets(lh, la, rho)
@@ -245,9 +256,20 @@ def evaluate(games: list[dict], k: float, shrink: float, new: float, rho: float)
 
 
 def main() -> None:
-    path = sys.argv[1] if len(sys.argv) > 1 else "data/games.db"
+    path = next((a for a in sys.argv[1:] if not a.startswith("--")), "data/games.db")
     games = load(path)
     print(f"{len(games)} games with a score")
+    if "--shots" in sys.argv:  # only the leagues whose files give the shots on target
+        leagues = {g["league"] for g in games if g["hst"] is not None}
+        games = [g for g in games if g["league"] in leagues]
+        print(f"{len(games)} games in the {len(leagues)} leagues with shots")
+        settings = tune(games)
+        print("\n######## goals only")
+        evaluate(games, *settings)
+        best = min((logloss(games, *settings, m), m) for m in (0.8, 0.6, 0.4, 0.2, 0.0))
+        print(f"\n######## goals + shots on target: mix {best[1]} (train log loss {best[0]:.4f})")
+        evaluate(games, *settings, best[1])
+        return
     settings = tune(games)
     evaluate(games, *settings)
 
