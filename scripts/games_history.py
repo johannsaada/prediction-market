@@ -47,7 +47,8 @@ OTHER = {  # one file for all seasons: new/<code>.csv
     "POL": "Pologne D1", "ROU": "Roumanie D1", "RUS": "Russie D1", "SWE": "Suède D1", "SWZ": "Suisse D1",
     "USA": "MLS",
 }
-FIRST_SEASON, LAST_SEASON = 2005, 2025  # seasons 2005-06 .. 2025-26
+FIRST_SEASON = 2005  # seasons 2005-06 .. the current one (from July)
+LAST_SEASON = datetime.now().year - (datetime.now().month < 7)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS games (

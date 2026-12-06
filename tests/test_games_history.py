@@ -47,4 +47,5 @@ def test_other_league_takes_season_column():
 def test_files():
     f = files()
     assert ("mmz4281/0506/E0.csv", "E0", "2005-06") in f and ("mmz4281/2526/E0.csv", "E0", "2025-26") in f
+    assert ("mmz4281/2627/E0.csv", "E0", "2026-27") in f  # tests run from Dec 2026
     assert ("new/BRA.csv", "BRA", None) in f
