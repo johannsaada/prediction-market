@@ -264,7 +264,18 @@ table.bets th { background: var(--raised); position: static; }
 .chart .zero { stroke: var(--border-strong); }
 .chart .line { fill: none; stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 13px; color: var(--muted); }
-.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
+.legend button { display: inline-flex; align-items: center; min-height: 32px; padding: 0 10px; border: 1px solid transparent; border-radius: 999px;
+  background: none; color: inherit; font: inherit; cursor: pointer; }
+.legend button:hover, .legend button[aria-pressed="true"] { border-color: var(--border-strong); color: var(--text); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+.chart .col { transition: opacity 120ms var(--ease); }
+.chart svg.hl .col { opacity: .15; }
+.chart svg.hl .col.on { opacity: 1; }
+.chart .col.cur { stroke: var(--text); stroke-width: 1.5; }
+.chart .vlab { display: none; font-size: 11px; font-weight: 600; pointer-events: none; }
+.chart .vlab.on { display: inline; }
+.chart .vlab.pos { fill: var(--pos); }
+.chart .vlab.neg { fill: var(--neg); }
 
 .vcards { margin-top: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
 .vcard { transition: border-color 150ms var(--ease); }

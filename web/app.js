@@ -541,39 +541,73 @@ function renderBars(per) {
   const y = (v) => padT + (1 - (v - yt[0]) / (yt.at(-1) - yt[0])) * (H - padT - padB);
   const slot = (W - padL - padR) / nights.length, gap = Math.min(10, slot * 0.2);
   const bw = Math.max(1, (slot - gap) / series.length);
+  const x0 = (k) => padL + k * slot + gap / 2;
   let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gain ou perte de chaque nuit par version">`;
   for (const v of yt) {
     svg += `<line class="grid" x1="${padL}" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" shape-rendering="crispEdges"/>`;
     svg += `<text x="${padL - 10}" y="${y(v) + 4}" text-anchor="end">${money(v)}</text>`;
   }
   const step = Math.max(1, Math.ceil(nights.length / Math.floor((W - padL - padR) / 64)));
+  let labels = "";
   nights.forEach((n, k) => {
-    const x0 = padL + k * slot + gap / 2;
-    if (k % step === 0) svg += `<text x="${(x0 + (slot - gap) / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle">${nightLabel(D.values.night[n])}</text>`;
+    if (k % step === 0) svg += `<text x="${(x0(k) + (slot - gap) / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle">${nightLabel(D.values.night[n])}</text>`;
     series.forEach((s, j) => {
       const t = s.values[k];
       if (!t) return;
-      const top = y(Math.max(0, t.pnl)), h = Math.max(1, Math.abs(y(t.pnl) - y(0)));
-      svg += `<rect class="col" x="${(x0 + j * bw).toFixed(1)}" y="${top.toFixed(1)}" width="${Math.max(1, bw - (bw > 4 ? 1 : 0)).toFixed(1)}" height="${h.toFixed(1)}" fill="${vcol(s.name)}"${t.pnl < 0 ? ' fill-opacity="0.55"' : ""}/>`;
+      const top = y(Math.max(0, t.pnl)), h = Math.max(1, Math.abs(y(t.pnl) - y(0))), cx = x0(k) + j * bw + bw / 2;
+      svg += `<rect class="col" data-k="${k}" data-j="${j}" x="${(x0(k) + j * bw).toFixed(1)}" y="${top.toFixed(1)}" width="${Math.max(1, bw - (bw > 4 ? 1 : 0)).toFixed(1)}" height="${h.toFixed(1)}" fill="${vcol(s.name)}"${t.pnl < 0 ? ' fill-opacity="0.55"' : ""}/>`;
+      // the amount of the bar, written along it, shown when its version is highlighted
+      const ly = t.pnl >= 0 ? top - 5 : top + h + 5;
+      labels += `<text class="vlab ${tone(t.pnl)}" data-j="${j}" x="${(cx + 4).toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${t.pnl >= 0 ? "start" : "end"}" transform="rotate(-90 ${(cx + 4).toFixed(1)} ${ly.toFixed(1)})">${money(t.pnl)}</text>`;
     });
   });
   svg += `<line class="zero" x1="${padL}" x2="${W - padR}" y1="${y(0)}" y2="${y(0)}" shape-rendering="crispEdges"/>`;
-  svg += `<line id="bhover" class="zero" x1="0" x2="0" y1="${padT}" y2="${H - padB}" visibility="hidden"/>`;
-  svg += `<rect x="${padL}" y="${padT}" width="${W - padL - padR}" height="${H - padT - padB}" fill="transparent" id="bhit"/></svg>`;
-  el.innerHTML = svg + `<div class="legend">${series.map((s) => `<span><i style="background:${vcol(s.name)}"></i>${esc(s.name)}</span>`).join("")}</div>`;
-  const hit = el.querySelector("#bhit"), tip = $("tip");
+  svg += `<rect x="${padL}" y="${padT}" width="${W - padL - padR}" height="${H - padT - padB}" fill="transparent" id="bhit"/>${labels}</svg>`;
+  el.innerHTML = svg + `<div class="legend">${series.map((s, j) => `<button type="button" data-j="${j}"><i style="background:${vcol(s.name)}"></i>${esc(s.name)}</button>`).join("")}</div>`;
+
+  const svgEl = el.querySelector("svg"), hit = el.querySelector("#bhit"), tip = $("tip");
+  const rects = [...el.querySelectorAll("rect.col")], texts = [...el.querySelectorAll("text.vlab")], keys = [...el.querySelectorAll(".legend button")];
+  let locked = null;  // version kept highlighted by a click (or a tap on the phone)
+  // highlight version j (null: none) and the bar of night k
+  const light = (j, k = null) => {
+    svgEl.classList.toggle("hl", j != null);
+    for (const r of rects) {
+      r.classList.toggle("on", j != null && +r.dataset.j === j);
+      r.classList.toggle("cur", j != null && +r.dataset.j === j && +r.dataset.k === k);
+    }
+    for (const t of texts) t.classList.toggle("on", j != null && +t.dataset.j === j);
+    for (const b of keys) b.setAttribute("aria-pressed", String(locked != null && +b.dataset.j === locked));
+  };
+  // the bar under the pointer: its night, then the nearest version that bet that night
+  const at = (ev) => {
+    const box = hit.getBoundingClientRect(), px = ((ev.clientX - box.left) / box.width) * (W - padL - padR);
+    const k = Math.max(0, Math.min(nights.length - 1, Math.floor(px / slot)));
+    const want = Math.max(0, Math.min(series.length - 1, Math.floor((px - k * slot - gap / 2) / bw)));
+    if (locked != null) return [k, locked];
+    const has = series.map((s, j) => (s.values[k] ? j : null)).filter((j) => j != null);
+    return [k, has.length ? has.reduce((b, j) => (Math.abs(j - want) < Math.abs(b - want) ? j : b)) : null];
+  };
   const show = (ev) => {
-    const box = hit.getBoundingClientRect();
-    const k = Math.max(0, Math.min(nights.length - 1, Math.floor(((ev.clientX - box.left) / box.width) * nights.length)));
-    const items = series.filter((s) => s.values[k]).sort((a, b) => b.values[k].pnl - a.values[k].pnl);
-    tip.innerHTML = `<b>Nuit du ${nightLabel(D.values.night[nights[k]])}</b><br>` + items.map((s) => {
-      const t = s.values[k];
-      return `<span style="color:${vcol(s.name)}">${esc(s.name)}</span> <span class="${tone(t.pnl)}">${money(t.pnl)}</span> (${spct(t.ret)}, ${N0.format(t.n)} paris)`;
-    }).join("<br>");
+    const [k, j] = at(ev);
+    light(j, k);
+    if (j == null) { tip.hidden = true; return; }
+    const s = series[j], t = s.values[k], whole = s.values.filter(Boolean);
+    const sum = whole.reduce((a, x) => a + x.pnl, 0), staked = whole.reduce((a, x) => a + x.stake, 0);
+    tip.innerHTML = `<b><span style="color:${vcol(s.name)}">${esc(s.name)}</span> · nuit du ${nightLabel(D.values.night[nights[k]])}</b><br>`
+      + (t ? `<span class="${tone(t.pnl)}">${money(t.pnl, 2)}</span> (${spct(t.ret)}) sur ${N0.format(t.n)} paris, ${money(t.stake, 2).replace(/^\+/, "")} misés` : "aucun pari réglé cette nuit")
+      + `<br><span class="muted">${whole.length} nuit${whole.length > 1 ? "s" : ""} affichée${whole.length > 1 ? "s" : ""} : <span class="${tone(sum)}">${money(sum, 2)}</span>${staked ? ` (${spct(sum / staked)})` : ""}</span>`;
     placeTip(ev);
   };
   hit.addEventListener("pointermove", show);
-  hit.addEventListener("pointerleave", () => { tip.hidden = true; });
+  hit.addEventListener("pointerdown", show);
+  hit.addEventListener("click", (ev) => { const [, j] = at({ clientX: ev.clientX }); locked = locked != null ? null : j; show(ev); });
+  hit.addEventListener("pointerleave", () => { tip.hidden = true; light(locked); });
+  for (const b of keys) {
+    const j = +b.dataset.j;
+    b.addEventListener("pointerenter", () => locked == null && light(j));
+    b.addEventListener("pointerleave", () => locked == null && light(null));
+    b.addEventListener("click", () => { locked = locked === j ? null : j; light(locked); });
+  }
 }
 
 function ticks(min, max, count = 4) {
