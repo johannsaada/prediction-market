@@ -424,6 +424,7 @@ function renderVersions(rows) {
     add(m.get(Ni[i]), i);
   }
   renderCurve(per);
+  renderBars(per);
   const [lo, hi] = nightRange();
   const versions = [...per.keys()].sort((a, b) => a - b);
   $("vcards").innerHTML = versions.map((v) => versionCard(D.values.version[v], per.get(v), lo, hi)).join("")
@@ -489,14 +490,24 @@ function renderDetail(rows) {
     + `<div class="detail-grid">${block("band", "Par tranche de prix")}${block("sport", "Par sport")}${block("market_type", "Par type de pari")}${block("delay", "Pris avant le match")}</div>`;
 }
 
-function renderCurve(per) {
+// the nights with a settled bet of one of the versions (all of them with « Mêmes nuits seulement »)
+function chartNights(per) {
   const versions = [...per.keys()].sort((a, b) => a - b);
   const settled = (v) => [...per.get(v)].filter(([, a]) => a.n).map(([n]) => n);
   let nights = [...new Set(versions.flatMap(settled))].sort((a, b) => a - b);
   if (S.same) nights = nights.filter((n) => versions.every((v) => per.get(v).get(n)?.n));
+  return [versions, nights];
+}
+
+function noChart(versions) {
+  return `<p class="empty">${versions.length > 1 && S.same ? "Ces versions n'ont aucune nuit en commun." : "Aucun pari réglé pour ces filtres."}</p>`;
+}
+
+function renderCurve(per) {
+  const [versions, nights] = chartNights(per);
   const el = $("curve");
   if (!versions.length || !nights.length) {
-    el.innerHTML = `<p class="empty">${versions.length > 1 && S.same ? "Ces versions n'ont aucune nuit en commun." : "Aucun pari réglé pour ces filtres."}</p>`;
+    el.innerHTML = noChart(versions);
     $("curve-note").textContent = "";
     return;
   }
@@ -515,6 +526,54 @@ function renderCurve(per) {
     return { name: D.values.version[v], values };
   });
   drawCurve(el, nights.map((n) => D.values.night[n]), series);
+}
+
+// the result of each night on its own: one bar per version and night, above the line a gain, below a loss
+function renderBars(per) {
+  const [versions, nights] = chartNights(per);
+  const el = $("bars");
+  if (!versions.length || !nights.length) { el.innerHTML = noChart(versions); return; }
+  const series = versions.map((v) => ({ name: D.values.version[v], values: nights.map((n) => { const a = per.get(v).get(n); return a && a.n ? stats(a) : null; }) }));
+  const narrow = el.clientWidth < 640;
+  const W = Math.max(320, el.clientWidth), H = narrow ? 240 : 300, padL = narrow ? 56 : 72, padR = 12, padT = 12, padB = 30;
+  const all = series.flatMap((s) => s.values.filter(Boolean).map((t) => t.pnl)).concat(0);
+  const yt = ticks(Math.min(...all), Math.max(...all), 5);
+  const y = (v) => padT + (1 - (v - yt[0]) / (yt.at(-1) - yt[0])) * (H - padT - padB);
+  const slot = (W - padL - padR) / nights.length, gap = Math.min(10, slot * 0.2);
+  const bw = Math.max(1, (slot - gap) / series.length);
+  let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gain ou perte de chaque nuit par version">`;
+  for (const v of yt) {
+    svg += `<line class="grid" x1="${padL}" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" shape-rendering="crispEdges"/>`;
+    svg += `<text x="${padL - 10}" y="${y(v) + 4}" text-anchor="end">${money(v)}</text>`;
+  }
+  const step = Math.max(1, Math.ceil(nights.length / Math.floor((W - padL - padR) / 64)));
+  nights.forEach((n, k) => {
+    const x0 = padL + k * slot + gap / 2;
+    if (k % step === 0) svg += `<text x="${(x0 + (slot - gap) / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle">${nightLabel(D.values.night[n])}</text>`;
+    series.forEach((s, j) => {
+      const t = s.values[k];
+      if (!t) return;
+      const top = y(Math.max(0, t.pnl)), h = Math.max(1, Math.abs(y(t.pnl) - y(0)));
+      svg += `<rect class="col" x="${(x0 + j * bw).toFixed(1)}" y="${top.toFixed(1)}" width="${Math.max(1, bw - (bw > 4 ? 1 : 0)).toFixed(1)}" height="${h.toFixed(1)}" fill="${vcol(s.name)}"${t.pnl < 0 ? ' fill-opacity="0.55"' : ""}/>`;
+    });
+  });
+  svg += `<line class="zero" x1="${padL}" x2="${W - padR}" y1="${y(0)}" y2="${y(0)}" shape-rendering="crispEdges"/>`;
+  svg += `<line id="bhover" class="zero" x1="0" x2="0" y1="${padT}" y2="${H - padB}" visibility="hidden"/>`;
+  svg += `<rect x="${padL}" y="${padT}" width="${W - padL - padR}" height="${H - padT - padB}" fill="transparent" id="bhit"/></svg>`;
+  el.innerHTML = svg + `<div class="legend">${series.map((s) => `<span><i style="background:${vcol(s.name)}"></i>${esc(s.name)}</span>`).join("")}</div>`;
+  const hit = el.querySelector("#bhit"), tip = $("tip");
+  const show = (ev) => {
+    const box = hit.getBoundingClientRect();
+    const k = Math.max(0, Math.min(nights.length - 1, Math.floor(((ev.clientX - box.left) / box.width) * nights.length)));
+    const items = series.filter((s) => s.values[k]).sort((a, b) => b.values[k].pnl - a.values[k].pnl);
+    tip.innerHTML = `<b>Nuit du ${nightLabel(D.values.night[nights[k]])}</b><br>` + items.map((s) => {
+      const t = s.values[k];
+      return `<span style="color:${vcol(s.name)}">${esc(s.name)}</span> <span class="${tone(t.pnl)}">${money(t.pnl)}</span> (${spct(t.ret)}, ${N0.format(t.n)} paris)`;
+    }).join("<br>");
+    placeTip(ev);
+  };
+  hit.addEventListener("pointermove", show);
+  hit.addEventListener("pointerleave", () => { tip.hidden = true; });
 }
 
 function ticks(min, max, count = 4) {

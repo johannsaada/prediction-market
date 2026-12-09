@@ -251,6 +251,7 @@ table.bets th { background: var(--raised); position: static; }
 
 /* ---------- versions ---------- */
 .chart-card { padding: 18px 22px 20px; }
+.chart-card + .chart-card { margin-top: 14px; }
 .card-head { display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 4px; }
 .card-head h2 { font-size: 16px; font-weight: 600; }
 .chart { position: relative; }
@@ -262,6 +263,8 @@ table.bets th { background: var(--raised); position: static; }
 .chart .grid { stroke: var(--border); }
 .chart .zero { stroke: var(--border-strong); }
 .chart .line { fill: none; stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; }
 
 .vcards { margin-top: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
 .vcard { transition: border-color 150ms var(--ease); }
