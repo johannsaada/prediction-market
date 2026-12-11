@@ -26,6 +26,7 @@ Mis à jour le 2 décembre 2026 au soir. Les résultats couvrent les nuits jusqu
 | **v9.7** | `sports_v97` | 26 nov. | Comme la v9, **sans les paris à 10-30 c** | Comme la v9.6 | ~400 | 2 537 | 49,7 % | 52,0 c | −2 082 $ | −8,2 $ |
 | **v9.9** | `sports_v99` | 2 déc. | Comme la v9, **seulement à 50 c ou plus** | Comme la v9.6 | ~200 | | | | | |
 | **v10** | aucune (calculée) | 11 déc. | **Aucun pari à elle** : les paris des autres versions qui tombent dans une des 45 pépites choisies le 11 déc. (liste dans `app/analysis/bets.py`, `V10_RULES`). Un même pari pris par plusieurs versions compte une fois ; la colonne `pepite` dit quelle pépite l'a choisi. Jugée seulement sur les nuits à partir du 11 déc. | Comme la version d'où vient le pari | | | | | | |
+| **v10.1** | aucune (calculée) | 11 déc. | La v10, **seulement avec les 26 pépites de plus de 100 paris** (du 18 nov. au 10 déc.) | Comme la version d'où vient le pari | | | | | | |
 
 **Comment lire « Gagnés » et « Prix moyen payé » :** un pari payé 77 c doit gagner plus de 77 fois sur 100 pour rapporter. La v8 gagne 76,5 % de ses paris, mais paie en moyenne 77,3 c : elle perd donc un peu.
 
@@ -102,6 +103,7 @@ Elles ont été arrêtées le 29 nov., au choix de l'utilisateur. Leurs probabil
 | **v8.1** | Payer 1 c de moins que la v8 avec un ordre posé | Lancée le 2 déc. |
 | **v9.9** | v9 sans les paris sous 50 c | Lancée le 2 déc. |
 | **v10** | Les 45 meilleures pépites des autres versions, réunies | Lancée le 11 déc. |
+| **v10.1** | La v10, seulement les pépites de plus de 100 paris | Lancée le 11 déc. |
 | **v7.1 / v8.2** | v7 / v8 sans le basket, le score exact et la mi-temps du foot | Lancées le 3 déc. |
 | Contrôle des carnets | 3 s après chaque pari, relire le carnet et calculer le vrai prix des 10 $ (table `fill_checks`) | Mesure depuis le 3 déc. |
 | **v11** | Nouvelles de dernière minute : compositions du foot environ 1 h avant, blessés NBA et NFL (ESPN). On parie quand la nouvelle est sortie mais que le prix n'a pas encore bougé | À construire |

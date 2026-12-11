@@ -11,6 +11,7 @@ one of the 45 nuggets of V10_RULES, chosen on 11 Dec from the nights of 18 Nov t
 of one version, at least 20 bets on 7 nights, +1 % or more, the 45 most reliable that each add bets to the
 ones before). A bet taken by several versions (the same side of the same market) counts once, in "pepite"
 the first nugget that picked it. It is judged only on the nights from 11 Dec, never seen when choosing.
+v10.1 is the same with only the nuggets of more than 100 bets on those nights (26 of the 45).
 """
 
 import re
@@ -33,55 +34,57 @@ VERSIONS = {
     "sports_v99": ("v9.9", "p_model"),
 }
 V10_FROM = "2026-12-11"  # first night of v10
-# (version, criteria): the nuggets of v10, most reliable first, frozen on 11 Dec
+# (version, criteria, bets of 18 Nov - 10 Dec): the nuggets of v10, most reliable first, frozen on 11 Dec
 V10_RULES = (
-    ("v9", {"league_name": "Brésil D1"}),
-    ("v7.1", {"sport": "Hockey", "market_type": "moneyline"}),
-    ("v8", {"league_name": "Angleterre D1 (Premier League)", "market_type": "totals"}),
-    ("v8.1", {"sport": "Foot", "market_type": "spreads"}),
-    ("v9", {"league_name": "Italie D1 (Serie A)", "band": "10-30 c"}),
-    ("v9", {"league_name": "Italie D1 (Serie A)", "delay": "3 à 6 h"}),
-    ("v8.2", {"sport": "Hockey", "market_type": "moneyline"}),
-    ("v9.6", {"league_name": "Espagne D1 (Liga)", "market_type": "spreads"}),
-    ("v9.9", {"delay": "1 à 3 h"}),
-    ("v8", {"league_name": "NFL", "delay": "moins d'1 h"}),
-    ("v7", {"sport": "Hockey", "market_type": "moneyline"}),
-    ("v8", {"league_name": "NFL", "market_type": "spreads"}),
-    ("v8.1", {"league_name": "NBA", "band": "50-70 c"}),
-    ("v8.1", {"market_type": "soccer_team_totals"}),
-    ("v8", {"sport": "Hockey", "market_type": "moneyline"}),
-    ("v7", {"market_type": "both_teams_to_score", "delay": "moins d'1 h"}),
-    ("v8", {"league_name": "Angleterre D1 (Premier League)", "market_type": "first_half_totals"}),
-    ("v8", {"league_name": "NFL", "band": "70 c et plus"}),
-    ("v7", {"market_type": "spreads", "band": "70 c et plus"}),
-    ("v4", {"sport": "Hockey", "market_type": "moneyline"}),
-    ("v9", {"league_name": "Espagne D1 (Liga)", "market_type": "spreads"}),
-    ("v8.1", {"market_type": "spreads", "band": "70 c et plus"}),
-    ("v7", {"league_name": "France D1 (Ligue 1)", "market_type": "soccer_team_totals"}),
-    ("v7", {"league_name": "Basket NCAA (F)"}),
-    ("v9.9", {"band": "70 c et plus"}),
-    ("v9.6", {"sport": "Football US", "market_type": "totals"}),
-    ("v9.7", {"market_type": "soccer_halftime_result", "delay": "3 à 6 h"}),
-    ("v9", {"sport": "Football US", "market_type": "totals"}),
-    ("v4", {"league_name": "Italie D2", "delay": "moins d'1 h"}),
-    ("v7", {"league_name": "Football US NCAA", "market_type": "moneyline"}),
-    ("v8.1", {"league_name": "NBA", "market_type": "totals"}),
-    ("v8.1", {"sport": "Basket", "band": "50-70 c"}),
-    ("v4", {"market_type": "both_teams_to_score", "delay": "moins d'1 h"}),
-    ("v9", {"market_type": "first_half_spreads", "delay": "6 h et plus"}),
-    ("v4", {"league_name": "Football US NCAA", "market_type": "moneyline"}),
-    ("v7", {"league_name": "NFL", "market_type": "spreads"}),
-    ("v8.1", {"sport": "Basket", "market_type": "totals"}),
-    ("v8", {"league_name": "Italie D2", "market_type": "both_teams_to_score"}),
-    ("v7.1", {"market_type": "soccer_team_totals", "delay": "1 à 3 h"}),
-    ("v8", {"sport": "Football US", "market_type": "first_half_spreads"}),
-    ("v8", {"league_name": "Italie D2", "market_type": "totals"}),
-    ("v8.1", {"sport": "Basket"}),
-    ("v7.1", {"market_type": "both_teams_to_score_first_half"}),
-    ("v7", {"league_name": "France D1 (Ligue 1)", "market_type": "first_half_totals"}),
-    ("v9", {"league_name": "Italie D1 (Serie A)"}),
+    ("v9", {"league_name": "Brésil D1"}, 144),
+    ("v7.1", {"sport": "Hockey", "market_type": "moneyline"}, 62),
+    ("v8", {"league_name": "Angleterre D1 (Premier League)", "market_type": "totals"}, 151),
+    ("v8.1", {"sport": "Foot", "market_type": "spreads"}, 55),
+    ("v9", {"league_name": "Italie D1 (Serie A)", "band": "10-30 c"}, 35),
+    ("v9", {"league_name": "Italie D1 (Serie A)", "delay": "3 à 6 h"}, 137),
+    ("v8.2", {"sport": "Hockey", "market_type": "moneyline"}, 62),
+    ("v9.6", {"league_name": "Espagne D1 (Liga)", "market_type": "spreads"}, 20),
+    ("v9.9", {"delay": "1 à 3 h"}, 231),
+    ("v8", {"league_name": "NFL", "delay": "moins d'1 h"}, 1304),
+    ("v7", {"sport": "Hockey", "market_type": "moneyline"}, 148),
+    ("v8", {"league_name": "NFL", "market_type": "spreads"}, 845),
+    ("v8.1", {"league_name": "NBA", "band": "50-70 c"}, 182),
+    ("v8.1", {"market_type": "soccer_team_totals"}, 37),
+    ("v8", {"sport": "Hockey", "market_type": "moneyline"}, 149),
+    ("v7", {"market_type": "both_teams_to_score", "delay": "moins d'1 h"}, 23),
+    ("v8", {"league_name": "Angleterre D1 (Premier League)", "market_type": "first_half_totals"}, 67),
+    ("v8", {"league_name": "NFL", "band": "70 c et plus"}, 833),
+    ("v7", {"market_type": "spreads", "band": "70 c et plus"}, 3473),
+    ("v4", {"sport": "Hockey", "market_type": "moneyline"}, 151),
+    ("v9", {"league_name": "Espagne D1 (Liga)", "market_type": "spreads"}, 23),
+    ("v8.1", {"market_type": "spreads", "band": "70 c et plus"}, 97),
+    ("v7", {"league_name": "France D1 (Ligue 1)", "market_type": "soccer_team_totals"}, 32),
+    ("v7", {"league_name": "Basket NCAA (F)"}, 33),
+    ("v9.9", {"band": "70 c et plus"}, 637),
+    ("v9.6", {"sport": "Football US", "market_type": "totals"}, 262),
+    ("v9.7", {"market_type": "soccer_halftime_result", "delay": "3 à 6 h"}, 37),
+    ("v9", {"sport": "Football US", "market_type": "totals"}, 301),
+    ("v4", {"league_name": "Italie D2", "delay": "moins d'1 h"}, 367),
+    ("v7", {"league_name": "Football US NCAA", "market_type": "moneyline"}, 128),
+    ("v8.1", {"league_name": "NBA", "market_type": "totals"}, 109),
+    ("v8.1", {"sport": "Basket", "band": "50-70 c"}, 477),
+    ("v4", {"market_type": "both_teams_to_score", "delay": "moins d'1 h"}, 24),
+    ("v9", {"market_type": "first_half_spreads", "delay": "6 h et plus"}, 20),
+    ("v4", {"league_name": "Football US NCAA", "market_type": "moneyline"}, 130),
+    ("v7", {"league_name": "NFL", "market_type": "spreads"}, 840),
+    ("v8.1", {"sport": "Basket", "market_type": "totals"}, 274),
+    ("v8", {"league_name": "Italie D2", "market_type": "both_teams_to_score"}, 40),
+    ("v7.1", {"market_type": "soccer_team_totals", "delay": "1 à 3 h"}, 38),
+    ("v8", {"sport": "Football US", "market_type": "first_half_spreads"}, 176),
+    ("v8", {"league_name": "Italie D2", "market_type": "totals"}, 359),
+    ("v8.1", {"sport": "Basket"}, 557),
+    ("v7.1", {"market_type": "both_teams_to_score_first_half"}, 23),
+    ("v7", {"league_name": "France D1 (Ligue 1)", "market_type": "first_half_totals"}, 45),
+    ("v9", {"league_name": "Italie D1 (Serie A)"}, 214),
 )
-V10_ID = 100_000_000  # a v10 bet is id V10_ID + the id of the bet it copies
+# derived version -> (id offset: its bet is the offset + the id of the bet it copies, fewest bets a nugget needs)
+# v10.1 is v10 with only the nuggets of more than 100 bets
+DERIVED = {"v10": (100_000_000, 0), "v10.1": (200_000_000, 101)}
 # how long before the game (as on the site, web/app.js DELAYS)
 DELAYS = ((60, "moins d'1 h"), (180, "1 à 3 h"), (360, "3 à 6 h"), (float("inf"), "6 h et plus"))
 NO_SELLER = 0.25
@@ -190,30 +193,31 @@ def load_bets(conn: sqlite3.Connection, strategies: dict = VERSIONS) -> list[dic
             "market_id": r["market_id"], "outcome": r["outcome"], "contracts": r["contracts"],
             "start_time": r["start_time"], "pepite": None,
         })
-    return bets + v10(bets)
+    return bets + [d for name in DERIVED for d in derived(bets, name)]
 
 
 def delay(minutes: int | None) -> str:
     return "inconnu" if minutes is None else next(name for top, name in DELAYS if minutes < top)
 
 
-def nugget(bet: dict) -> str | None:
-    """Name of the first v10 nugget the bet falls in ("v8 · NFL · moins d'1 h"), None if none."""
+def nugget(bet: dict, least: int = 0) -> str | None:
+    """Name of the first v10 nugget of at least `least` bets the bet falls in ("v8 · NFL · moins d'1 h"), or None."""
     fields = {**bet, "delay": delay(bet["minutes_before"])}
-    for version, criteria in V10_RULES:
-        if bet["version"] == version and all(fields[k] == v for k, v in criteria.items()):
+    for version, criteria, n in V10_RULES:
+        if n >= least and bet["version"] == version and all(fields[k] == v for k, v in criteria.items()):
             return " · ".join([version, *criteria.values()])
     return None
 
 
-def v10(bets: list[dict]) -> list[dict]:
-    """The v10 bets: one per side of a market picked by a nugget, the first that counts if there is one."""
+def derived(bets: list[dict], version: str) -> list[dict]:
+    """The bets of v10 / v10.1: one per side of a market picked by a nugget, the first that counts if there is one."""
+    offset, least = DERIVED[version]
     best = {}
     for b in bets:
-        if b["night"] < V10_FROM or not (name := nugget(b)):
+        if b["night"] < V10_FROM or not (name := nugget(b, least)):
             continue
         key = (b["market_id"], b["outcome"])
         rank = (b["rule"] is not None, b["id"])
         if key not in best or rank < best[key][0]:
-            best[key] = (rank, {**b, "id": V10_ID + b["id"], "version": "v10", "pepite": name})
+            best[key] = (rank, {**b, "id": offset + b["id"], "version": version, "pepite": name})
     return sorted((b for _, b in best.values()), key=lambda b: b["id"])

@@ -112,7 +112,17 @@ def test_v10_takes_the_nugget_bets_once():
     conn.execute("DELETE FROM predictions WHERE token_id IN ('t1', 't2')")
     bets = load_bets(conn)
     v10 = [b for b in bets if b["version"] == "v10"]
-    assert len(v10) == 1 and len(bets) == 5  # 4 bets of the versions + 1 of v10
+    assert len(v10) == 1 and len(bets) == 6  # 4 bets of the versions + 1 of v10 + 1 of v10.1
     assert v10[0]["pepite"] == "v7 · spreads · 70 c et plus" and v10[0]["id"] == 100_000_001
     assert v10[0]["status"] == "gagné" and v10[0]["night"] == "2026-12-11"
-    assert all(b["pepite"] is None for b in bets if b["version"] != "v10")
+    assert all(b["pepite"] is None for b in bets if not b["version"].startswith("v10"))
+
+
+def test_v10_1_keeps_the_nuggets_of_more_than_100_bets():
+    from app.analysis.bets import V10_RULES, nugget
+    base = {"sport": "Foot", "league_name": "MLS", "minutes_before": 30}
+    big = {**base, "version": "v7", "market_type": "spreads", "band": "70 c et plus", "minutes_before": 30}
+    small = {**base, "version": "v7", "market_type": "both_teams_to_score", "band": "50-70 c", "minutes_before": 30}
+    assert nugget(big, 101) == nugget(big) == "v7 · spreads · 70 c et plus"
+    assert nugget(small) == "v7 · both_teams_to_score · moins d'1 h" and nugget(small, 101) is None
+    assert sum(n > 100 for *_, n in V10_RULES) == 26
