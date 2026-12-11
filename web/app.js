@@ -30,7 +30,7 @@ const TYPES = {
 const DELAYS = [[60, "moins d'1 h"], [180, "1 à 3 h"], [360, "3 à 6 h"], [Infinity, "6 h et plus"]];
 // one colour per version, never green or red (those are the gain and the loss); v4 is the reference, dashed
 const VCOL = { v4: "#94a3b8", v7: "#a78bfa", "v7.1": "#e879f9", v8: "#38bdf8", "v8.1": "#2dd4bf", v9: "#f472b6", "v9.6": "#fb923c",
-  "v9.7": "#e8e26a", "v9.9": "#a3e635", "v8.2": "#f8fafc" };
+  "v9.7": "#e8e26a", "v9.9": "#a3e635", "v8.2": "#f8fafc", v10: "#d4a373" };
 const SPORT_ORDER = ["Basket", "Foot", "Football US", "Hockey"];
 const MATCH_PAGE = 40;
 const FEW = 30;  // under this many bets, a result is noise: shown in grey
@@ -144,7 +144,10 @@ function seg(el, items, current) {
 function buildControls() {
   const versions = D.values.version || [];
   if (!S.versions) S.versions = [...versions];
-  S.versions = S.versions.filter((v) => versions.includes(v));
+  // a version new since the last visit is shown, even if the saved choice predates it (v10 on 11 Dec)
+  const known = S.known || S.versions;
+  S.versions = [...S.versions, ...versions.filter((v) => !known.includes(v) && !S.versions.includes(v))].filter((v) => versions.includes(v));
+  S.known = [...versions];
   $("versions").innerHTML = versions.map((v) =>
     `<button type="button" data-v="${esc(v)}" aria-pressed="${S.versions.includes(v)}" style="--vc:${vcol(v)}"><i></i>${esc(v)}</button>`).join("");
   showRange();

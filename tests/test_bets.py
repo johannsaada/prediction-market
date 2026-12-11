@@ -95,3 +95,24 @@ def test_every_version_needs_the_whole_10():
     assert [(b["version"], b["status"]) for b in bets] == \
         [("v4", "pas 10 $"), ("v9.9", "gagné"), ("v8.1", "gagné"), ("v8.1", "pas 10 $")]
     assert round(bets[2]["price"], 4) == 0.59
+
+
+def test_v10_takes_the_nugget_bets_once():
+    # v7 and v8 pick the same Over: v10 keeps one; v4 picks a market no nugget of v4 holds
+    conn = db(
+        ("sports_v7", 0.75, "closed", 1.0, 1000.0, 0.75, "nfl-buf-kc-2026-12-11"),   # v7 · spreads · 70 c et plus
+        ("sports_v8", 0.75, "closed", 1.0, 1000.0, 0.75, "nfl-buf-kc-2026-12-11"),   # same side of the same market
+        ("sports_v4", 0.75, "closed", 1.0, 1000.0, 0.75, "nfl-buf-kc-2026-12-11"),   # v4 spreads: no nugget
+        ("sports_v7", 0.75, "closed", 1.0, 1000.0, 0.75, "nfl-buf-kc-2026-11-28"),   # before 11 Dec
+    )
+    conn.execute("UPDATE predictions SET market_type = 'spreads', start_time = '2026-12-12T01:00:00Z'")
+    conn.execute("UPDATE paper_positions SET opened_at = '2026-12-11T19:00:00+00:00', market_id = 'm0' WHERE id < 4")
+    conn.execute("UPDATE predictions SET taken_at = '2026-12-11T19:00:00+00:00', market_id = 'm0' WHERE token_id != 't3'")
+    conn.execute("UPDATE paper_positions SET token_id = 't0' WHERE id < 4")
+    conn.execute("DELETE FROM predictions WHERE token_id IN ('t1', 't2')")
+    bets = load_bets(conn)
+    v10 = [b for b in bets if b["version"] == "v10"]
+    assert len(v10) == 1 and len(bets) == 5  # 4 bets of the versions + 1 of v10
+    assert v10[0]["pepite"] == "v7 · spreads · 70 c et plus" and v10[0]["id"] == 100_000_001
+    assert v10[0]["status"] == "gagné" and v10[0]["night"] == "2026-12-11"
+    assert all(b["pepite"] is None for b in bets if b["version"] != "v10")
