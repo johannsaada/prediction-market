@@ -58,6 +58,21 @@ const nightLabel = (n) => dayFmt.format(new Date(n + "T12:00:00Z"));
 const typeLabel = (t) => TYPES[t] || String(t).replaceAll("_", " ");
 const vcol = (v) => VCOL[v] || "#94a3b8";
 const vchip = (v, extra = "") => `<span class="vchip" style="--vc:${vcol(v)}">${esc(v)}${extra}</span>`;
+// versions by family (v8, v8.1, v8.2 -> v8), in the order of their number
+const family = (v) => v.split(".")[0];
+const famNum = (f) => parseFloat(f.slice(1)) || 0;
+function families(versions) {
+  const m = new Map();
+  for (const v of [...versions].sort((a, b) => parseFloat(a.slice(1)) - parseFloat(b.slice(1)) || a.localeCompare(b))) {
+    if (!m.has(family(v))) m.set(family(v), []);
+    m.get(family(v)).push(v);
+  }
+  return [...m].sort((a, b) => famNum(a[0]) - famNum(b[0]));
+}
+// hidden until asked for (13 Dec): v4 and the v9 family lose the most and crush the scale of the charts
+const HIDDEN_FIRST = ["v4", "v9", "v9.6", "v9.7", "v9.9"];
+const defaultVersions = () => (D.values.version || []).filter((v) => !HIDDEN_FIRST.includes(v));
+const sameSet = (a, b) => a.length === b.length && a.every((v) => b.includes(v));
 // the night a bet belongs to, as in scripts/export_predictions.night_of: UTC minus 6 hours
 const nightNow = () => new Date(Date.now() - 6 * 3600 * 1000).toISOString().slice(0, 10);
 
@@ -144,13 +159,21 @@ function seg(el, items, current) {
 
 function buildControls() {
   const versions = D.values.version || [];
-  if (!S.versions) S.versions = [...versions];
+  if (!S.versions) S.versions = defaultVersions();
+  if (!S.hidFirst) { S.versions = S.versions.filter((v) => !HIDDEN_FIRST.includes(v)); S.hidFirst = true; }  // once, on every phone
   // a version new since the last visit is shown, even if the saved choice predates it (v10 on 11 Dec)
-  const known = S.known || S.versions;
+  const known = S.known || versions;  // first visit: nothing is new
   S.versions = [...S.versions, ...versions.filter((v) => !known.includes(v) && !S.versions.includes(v))].filter((v) => versions.includes(v));
   S.known = [...versions];
-  $("versions").innerHTML = versions.map((v) =>
-    `<button type="button" data-v="${esc(v)}" aria-pressed="${S.versions.includes(v)}" style="--vc:${vcol(v)}"><i></i>${esc(v)}</button>`).join("");
+  // one button per family (on, off or partly on), the versions one by one in the panel under "Choisir"
+  const fams = families(versions);
+  const famState = (list) => { const n = list.filter((v) => S.versions.includes(v)).length; return n === list.length ? "true" : n ? "mixed" : "false"; };
+  $("versions").innerHTML = fams.map(([f, list]) =>
+    `<button type="button" data-fam="${esc(f)}" aria-pressed="${famState(list)}" style="--vc:${vcol(list[0])}"><i></i>${esc(f)}${list.length > 1 ? `<small>${list.filter((v) => S.versions.includes(v)).length}/${list.length}</small>` : ""}</button>`).join("")
+    + `<button type="button" class="vpick" id="vpick" aria-expanded="${!$("vpanel").hidden}" aria-controls="vpanel">Choisir…</button>`;
+  $("vpanel").innerHTML = fams.map(([f, list]) => `<div class="vfam"><span class="muted small">Famille ${esc(f)}</span><div class="chips">`
+    + list.map((v) => `<button type="button" data-v="${esc(v)}" aria-pressed="${S.versions.includes(v)}" style="--vc:${vcol(v)}"><i></i>${esc(v)}</button>`).join("")
+    + `</div></div>`).join("");
   showRange();
   const sports = (D.values.sport || []).slice().sort((a, b) => SPORT_ORDER.indexOf(a) - SPORT_ORDER.indexOf(b));
   seg($("sports"), [["", "Tous sports"], ...sports.map((s) => [s, s])], S.sport);
@@ -451,7 +474,10 @@ function gameCard(g) {
 function renderVersions(rows) {
   const V = col("version"), Ni = col("night");
   const per = new Map();  // version code -> Map(night code -> totals)
+  // variance of the gain under "the price was right", as in Pépites: a bet at p with stake s, s²(1-p)/p
+  const variance = new Map(), P = col("price"), St = col("stake");
   for (const i of rows) {
+    if (counted(i)) variance.set(V[i], (variance.get(V[i]) || 0) + St[i] * St[i] * (1 - P[i]) / Math.max(P[i], 0.01));
     if (!per.has(V[i])) per.set(V[i], new Map());
     const m = per.get(V[i]);
     if (!m.has(Ni[i])) m.set(Ni[i], blank());
@@ -460,13 +486,12 @@ function renderVersions(rows) {
   renderCurve(per);
   renderBars(per);
   const [lo, hi] = nightRange();
-  const versions = [...per.keys()].sort((a, b) => a - b);
-  $("vcards").innerHTML = versions.map((v) => versionCard(D.values.version[v], per.get(v), lo, hi)).join("")
-    || `<p class="empty card">Aucun pari pour ces filtres.</p>`;
+  $("vcards").innerHTML = versionTable(per, lo, hi, variance);
   renderDetail(rows);
 }
 
-function versionCard(name, nights, lo, hi) {
+// one line per version, best result first: what it made, how often its nights win, and whether that can be luck
+function versionRow(name, nights, lo, hi, variance) {
   const t = stats([...nights.values()].reduce((acc, a) => merge(acc, a), blank()));
   const settled = [...nights].filter(([, a]) => a.n).sort((a, b) => a[0] - b[0]);
   // the streak: same sign nights in a row, counted back from the last settled night
@@ -474,8 +499,6 @@ function versionCard(name, nights, lo, hi) {
   const lastSign = settled.length ? Math.sign(settled.at(-1)[1].pnl) : 0;
   for (let k = settled.length - 1; k >= 0 && Math.sign(settled[k][1].pnl) === lastSign && lastSign; k--) streak++;
   const plus = settled.filter(([, a]) => a.pnl > 0).length, minus = settled.filter(([, a]) => a.pnl < 0).length;
-  const best = settled.reduce((b, x) => (!b || x[1].pnl > b[1].pnl ? x : b), null);
-  const worst = settled.reduce((b, x) => (!b || x[1].pnl < b[1].pnl ? x : b), null);
   const first = settled.length ? settled[0][0] : lo;
   let squares = "";
   for (let n = Math.max(lo, first); n <= hi; n++) {
@@ -484,22 +507,25 @@ function versionCard(name, nights, lo, hi) {
     const text = s ? `Nuit du ${nightLabel(D.values.night[n])} : ${money(s.pnl)} (${spct(s.ret)}) sur ${N0.format(s.n)} paris` : `Nuit du ${nightLabel(D.values.night[n])} : aucun pari réglé`;
     squares += `<span class="sq ${s ? tone(s.pnl) || "flat" : "none"}" style="--lv:${(0.35 + level * 0.65).toFixed(2)}" role="img" aria-label="${esc(text)}" data-tip="${esc(text)}"></span>`;
   }
-  const focus = S.focus === name;
-  return `<article class="vcard card${focus ? " focus" : ""}" style="--vc:${vcol(name)}">
-    <button type="button" class="vcard-main" data-focus="${esc(name)}" aria-pressed="${focus}">
-      <div class="vcard-head">${vchip(name)}<span class="muted small">${N0.format(t.n)} paris réglés</span></div>
-      <div class="vcard-value num ${t.n ? tone(t.pnl) : ""}">${t.n ? money(t.pnl) : "—"}</div>
-      <div class="muted small">${t.n ? `${spct(t.ret)} du misé · avance <span class="${tone(t.edge)}">${points(t.edge)}</span>` : "rien de réglé"}</div>
-      <div class="cal" aria-label="Nuits de ${esc(name)}">${squares}</div>
-      <dl class="facts">
-        <div><dt>Nuits</dt><dd class="num"><span class="pos">${plus} +</span> · <span class="neg">${minus} ${MINUS}</span></dd></div>
-        <div><dt>Série</dt><dd class="num ${lastSign > 0 ? "pos" : lastSign < 0 ? "neg" : ""}">${streak ? `${streak} nuit${streak > 1 ? "s" : ""} ${lastSign > 0 ? "+" : MINUS}` : "—"}</dd></div>
-        <div><dt>Meilleure</dt><dd class="num">${best ? `${nightLabel(D.values.night[best[0]])} <span class="${tone(best[1].pnl)}">${money(best[1].pnl)}</span>` : "—"}</dd></div>
-        <div><dt>Pire</dt><dd class="num">${worst ? `${nightLabel(D.values.night[worst[0]])} <span class="${tone(worst[1].pnl)}">${money(worst[1].pnl)}</span>` : "—"}</dd></div>
-      </dl>
-      <span class="more-link">${focus ? "Fermer le détail" : "Voir le détail"}</span>
-    </button>
-  </article>`;
+  const z = variance ? t.pnl / Math.sqrt(variance) : 0, focus = S.focus === name;
+  // a version that loses reliably is not "solid" in green: the same bar, in the colour of a loss
+  let [cls, word] = reliability(z);
+  if (z <= -2) [cls, word] = ["lose", cls === "solid" ? "perte solide" : "perte à surveiller"];
+  return { pnl: t.n ? t.pnl : -Infinity, html: `<tr class="clickable${focus ? " focus" : ""}" tabindex="0" data-focus="${esc(name)}" aria-pressed="${focus}" style="--vc:${vcol(name)}">`
+    + `<td>${vchip(name)}<small class="show-phone ${cls}-t">${t.n ? `z ${z.toFixed(1).replace(".", ",")} · ${word}` : ""}</small></td>`
+    + `<td class="num key ${t.n ? tone(t.pnl) : ""}">${t.n ? money(t.pnl) : "—"}<small>${t.n ? `${spct(t.ret)} du misé` : "rien de réglé"}</small></td>`
+    + `<td class="num hide-phone">${N0.format(t.n)}</td>`
+    + `<td class="num"><span class="pos">${plus} +</span> · <span class="neg">${minus} ${MINUS}</span><small class="${lastSign > 0 ? "pos" : lastSign < 0 ? "neg" : ""}">${streak ? `série ${streak} ${lastSign > 0 ? "+" : MINUS}` : ""}</small></td>`
+    + `<td class="hide-phone"><span class="rel ${cls}"><i style="width:${Math.min(100, (Math.abs(z) / 4) * 100).toFixed(0)}%"></i></span><span class="small ${cls}-t">${t.n ? `z ${z.toFixed(1).replace(".", ",")} · ${word}` : ""}</span></td>`
+    + `<td class="hide-phone"><div class="cal" aria-label="Nuits de ${esc(name)}">${squares}</div></td></tr>` };
+}
+
+function versionTable(per, lo, hi, variance) {
+  const list = [...per.keys()].map((v) => versionRow(D.values.version[v], per.get(v), lo, hi, variance.get(v) || 0)).sort((a, b) => b.pnl - a.pnl);
+  if (!list.length) return `<p class="empty card">Aucun pari pour ces filtres.</p>`;
+  return `<div class="card table-wrap"><table class="vtable"><thead><tr><th>Version</th><th class="num">Gain ou perte</th><th class="num hide-phone">Paris réglés</th>`
+    + `<th class="num">Nuits</th><th class="hide-phone">Fiabilité</th><th class="hide-phone">Chaque nuit</th></tr></thead><tbody>${list.map((r) => r.html).join("")}</tbody></table></div>`
+    + `<p class="note">Touche une version pour son détail. Fiabilité : « peut-être le hasard » sous 2, « à surveiller » de 2 à 3, « solide » au-dessus.</p>`;
 }
 
 // the version clicked: its result by price band, sport, type of bet and delay
@@ -569,7 +595,7 @@ function renderBars(per) {
   if (!versions.length || !nights.length) { el.innerHTML = noChart(versions); return; }
   const series = versions.map((v) => ({ name: D.values.version[v], values: nights.map((n) => { const a = per.get(v).get(n); return a && a.n ? stats(a) : null; }) }));
   const narrow = el.clientWidth < 640;
-  const W = Math.max(320, el.clientWidth), H = narrow ? 240 : 300, padL = narrow ? 56 : 72, padR = 12, padT = 12, padB = 30;
+  const W = Math.max(280, el.clientWidth), H = narrow ? 240 : 300, padL = narrow ? 68 : 80, padR = 12, padT = 12, padB = 30;
   const all = series.flatMap((s) => s.values.filter(Boolean).map((t) => t.pnl)).concat(0);
   const yt = ticks(Math.min(...all), Math.max(...all), 5);
   const y = (v) => padT + (1 - (v - yt[0]) / (yt.at(-1) - yt[0])) * (H - padT - padB);
@@ -658,7 +684,7 @@ function ticks(min, max, count = 4) {
 
 function drawCurve(el, nights, series) {
   const narrow = el.clientWidth < 640;
-  const W = Math.max(320, el.clientWidth), H = narrow ? 260 : 320, padL = narrow ? 56 : 72, padR = narrow ? 92 : 128, padT = 12, padB = 30;
+  const W = Math.max(280, el.clientWidth), H = narrow ? 260 : 320, padL = narrow ? 68 : 80, padR = narrow ? 92 : 128, padT = 12, padB = 30;
   const all = series.flatMap((s) => s.values.filter((v) => v != null)).concat(0);
   const yt = ticks(Math.min(...all), Math.max(...all), 5);
   const y = (v) => padT + (1 - (v - yt[0]) / (yt.at(-1) - yt[0])) * (H - padT - padB);
@@ -778,7 +804,7 @@ function renderPepites(rows) {
     return `<tr class="clickable" tabindex="0" data-seg="${esc(JSON.stringify({ v, ...filt }))}"><td>${vchip(v)}</td><td class="wide">${what}</td>`
       + `<td class="num key">${N0.format(g.n)}</td><td class="num">${g.nights.size}</td><td class="num">${pct(g.rate)} / ${cents(g.avg)}</td>`
       + `<td class="num ${tone(g.edge)}">${points(g.edge)}</td><td class="num key ${tone(g.pnl)}">${money(g.pnl)}</td><td class="num ${tone(g.ret)}">${spct(g.ret)}</td>`
-      + `<td><span class="rel ${cls}"><i style="width:${Math.min(100, (Math.abs(g.z) / 4) * 100).toFixed(0)}%"></i></span><span class="small ${cls}-t">${word}</span></td>`
+      + `<td class="hide-phone"><span class="rel ${cls}"><i style="width:${Math.min(100, (Math.abs(g.z) / 4) * 100).toFixed(0)}%"></i></span><span class="small ${cls}-t">${word}</span></td>`
       + `<td>${stable ? `<span class="ok" aria-label="stable">oui</span>` : `<span class="muted">non</span>`}</td></tr>`;
   }).join("");
   $("pp").innerHTML = head + `<tbody>${body || `<tr><td class="empty" colspan="10">Rien à montrer.</td></tr>`}</tbody>`;
@@ -798,7 +824,7 @@ function renderMatches(rows) {
     const score = sc && sc.a != null && g.state !== "pre" ? `<b class="num">${sc.a} – ${sc.b}</b>` : "";
     return `<article class="mrow card${unfolded ? " unfolded" : ""}"><button type="button" class="mrow-main" data-game="${esc(g.key)}" aria-expanded="${unfolded}">`
       + `<span class="mdate num">${g.start ? esc(stampFmt.format(g.start)) : "—"}</span>`
-      + `<span class="mname"><span>${esc(g.match)} ${score}</span><small>${esc(g.league)} · ${stateTag(g)}</small></span>`
+      + `<span class="mname"><span class="mtitle"><span>${esc(g.match)}</span>${score}</span><small>${esc(g.league)} · ${stateTag(g)}</small></span>`
       + `<span class="vlist">${versionCounts(g)}</span>`
       + `<span class="num mcount">${N0.format(g.a.all)} pari${g.a.all > 1 ? "s" : ""}<small>${g.a.open ? `${N0.format(g.a.open)} en cours` : `${N0.format(s.won)} gagnés`}</small></span>`
       + `<span class="num mpnl ${s.n ? tone(s.pnl) : "muted"}">${s.n ? money(s.pnl) : "—"}</span>`
@@ -1216,15 +1242,24 @@ function onSeg(id, apply) {
     render();
   });
 }
-$("versions").addEventListener("click", (e) => {
+function pickVersions(e) {
   const b = e.target.closest("button");
   if (!b) return;
-  const v = b.dataset.v, on = S.versions.includes(v);
-  S.versions = on ? S.versions.filter((x) => x !== v) : [...S.versions, v];
-  b.setAttribute("aria-pressed", String(!on));
+  if (b.id === "vpick") { const p = $("vpanel"); p.hidden = !p.hidden; b.setAttribute("aria-expanded", String(!p.hidden)); return; }
+  if (b.dataset.fam) {
+    const list = families(D.values.version || []).find(([f]) => f === b.dataset.fam)[1];
+    const all = list.every((v) => S.versions.includes(v));
+    S.versions = all ? S.versions.filter((v) => !list.includes(v)) : [...new Set([...S.versions, ...list])];
+  } else if (b.dataset.v) {
+    const v = b.dataset.v;
+    S.versions = S.versions.includes(v) ? S.versions.filter((x) => x !== v) : [...S.versions, v];
+  } else return;
   S.page = 0;
+  buildControls();
   render();
-});
+}
+$("versions").addEventListener("click", pickVersions);
+$("vpanel").addEventListener("click", pickVersions);
 onSeg("sports", (v) => { S.sport = v; });
 onSeg("pp-side", (v) => { S.ppSide = v; });
 onSeg("pp-depth", (v) => { S.ppDepth = +v; });
@@ -1245,7 +1280,7 @@ $("search").addEventListener("input", (e) => { clearTimeout(typing); typing = se
 function showActive(view) {
   const all = D.values.version || [];
   const items = [];
-  if (S.versions.length < all.length) items.push(["versions", S.versions.length ? `Versions : ${S.versions.join(", ")}` : "Aucune version"]);
+  if (!sameSet(S.versions, defaultVersions())) items.push(["versions", S.versions.length ? `Versions : ${S.versions.length} sur ${all.length}` : "Aucune version"]);
   if (S.sport) items.push(["sport", S.sport]);
   if (S.league) items.push(["league", label("league", S.league)]);
   if (S.type) items.push(["type", typeLabel(S.type)]);
@@ -1263,13 +1298,13 @@ $("active").addEventListener("click", (e) => {
   if (!b) return;
   const k = b.dataset.drop;
   if (k === "all") { $("clear").click(); return; }
-  if (k === "versions") S.versions = [...(D.values.version || [])]; else S[k] = k === "full" ? "10" : "";
+  if (k === "versions") S.versions = defaultVersions(); else S[k] = k === "full" ? "10" : "";
   S.page = 0;
   buildControls();
   render();
 });
 $("clear").addEventListener("click", () => {
-  Object.assign(S, { versions: [...(D.values.version || [])], period: "all", from: "", to: "", sport: "", league: "", type: "", band: "", delay: "", full: "10", search: "", status: "", page: 0 });
+  Object.assign(S, { versions: defaultVersions(), period: "all", from: "", to: "", sport: "", league: "", type: "", band: "", delay: "", full: "10", search: "", status: "", page: 0 });
   buildControls();
   render();
 });
@@ -1308,6 +1343,7 @@ function openSegment(tr) {
   location.hash = "#matchs";
 }
 $("pp").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-seg]"); if (tr) openSegment(tr); });
+$("vcards").addEventListener("keydown", (e) => { const tr = e.target.closest("tr[data-focus]"); if (tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); tr.click(); } });
 $("pp").addEventListener("keydown", (e) => { const tr = e.target.closest("tr[data-seg]"); if (tr && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openSegment(tr); } });
 $("pivot").addEventListener("click", (e) => {
   const th = e.target.closest("th");

@@ -89,6 +89,12 @@ label select, label input { color: var(--text); font-size: 14px; }
 .chips button:hover { color: var(--text); border-color: var(--muted); }
 .chips button[aria-pressed="true"] { color: var(--text); background: var(--raised); border-color: var(--vc, var(--select)); }
 .chips button[aria-pressed="true"] i { opacity: 1; }
+.chips button small { font-size: 11px; color: var(--muted); }
+.chips button[aria-pressed="mixed"] { color: var(--text); border-style: dashed; border-color: var(--vc, var(--select)); }
+.chips button[aria-pressed="mixed"] i { opacity: .75; }
+.chips .vpick { color: var(--muted); border-style: dashed; }
+.vpanel { display: grid; gap: 10px; margin-top: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); }
+.vfam { display: grid; gap: 6px; }
 .seg { display: inline-flex; max-width: 100%; overflow-x: auto; scrollbar-width: none; padding: 3px; gap: 2px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); }
 .seg button { flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: 999px; background: none; color: var(--muted); font-size: 13px; font-weight: 500;
               cursor: pointer; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
@@ -284,23 +290,22 @@ table.bets th { background: var(--raised); position: static; }
 .chart .vlab.pos { fill: var(--pos); }
 .chart .vlab.neg { fill: var(--neg); }
 
-.vcards { margin-top: 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
-.vcard { transition: border-color 150ms var(--ease); }
-.vcard:hover, .vcard.focus { border-color: var(--vc); }
-.vcard-main { display: block; width: 100%; padding: 16px 18px; text-align: left; background: none; border: 0; cursor: pointer; }
-.vcard-head { display: flex; justify-content: space-between; align-items: center; }
-.vcard-value { margin: 10px 0 2px; font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
+.vcards { margin-top: 14px; }
+.vtable td { height: 52px; }
+.vtable + .note, .table-wrap + .note { margin-top: 10px; }
+.rel.lose i { background: var(--neg); }
+.lose-t { color: var(--neg); }
+.show-phone { display: none; }
+.vtable td small { display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+.vtable tr.focus td { background: var(--raised); }
+.vtable tr.focus td:first-child { box-shadow: inset 3px 0 0 var(--vc); }
+.vtable .cal { margin: 0; flex-wrap: nowrap; }
 .cal { display: flex; flex-wrap: wrap; gap: 4px; margin: 14px 0; }
-.sq { width: 16px; height: 16px; border-radius: 4px; background: var(--raised); }
+.sq { width: 14px; height: 14px; border-radius: 3px; background: var(--raised); flex: none; }
 .sq.pos { background: rgba(34, 197, 94, var(--lv)); }
 .sq.neg { background: rgba(240, 82, 82, var(--lv)); }
 .sq.flat { background: var(--border-strong); }
 .sq.none { background: transparent; border: 1px dashed var(--border-strong); }
-.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
-.facts dt { font-size: 11px; color: var(--faint); }
-.facts dd { font-size: 13px; color: var(--text); }
-.more-link { display: inline-block; margin-top: 12px; font-size: 13px; font-weight: 600; color: var(--muted); }
-.vcard-main:hover .more-link { color: var(--text); }
 .detail-head { margin-top: 32px; }
 .detail-head h2 { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
 .detail-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); gap: 12px; }
@@ -336,7 +341,10 @@ table.bets th { background: var(--raised); position: static; }
 .mdate { text-align: left; color: var(--muted); font-size: 13px; }
 .mname { display: grid; min-width: 0; }
 .mname > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.mname > span b { margin-left: 8px; color: var(--text); }
+/* the score stays in sight when the title is cut */
+.mname > .mtitle { display: flex; min-width: 0; }
+.mtitle > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mtitle b { flex: none; margin-left: 8px; color: var(--text); }
 .mname small { color: var(--muted); }
 .mcount small { display: block; color: var(--muted); }
 .mpnl { font-weight: 700; font-size: 15px; }
@@ -380,7 +388,11 @@ table.bets th { background: var(--raised); position: static; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .night-total { text-align: left; }
   .night-total .big { font-size: 38px; }
-  .game-grid, .vcards { grid-template-columns: 1fr; }
+  .game-grid { grid-template-columns: 1fr; }
+  .hide-phone { display: none; }
+  .vtable small.show-phone { display: block; margin-top: 4px; white-space: normal; }
+  .vtable td:first-child { white-space: normal; }
+  .vtable td, .vtable th { padding-left: 10px; padding-right: 10px; }
   .mrow-main { grid-template-columns: minmax(0, 1fr) auto 20px; gap: 10px; }
   .mrow-main .mdate, .mrow-main .mcount { display: none; }
   input[type="search"] { width: 100%; }
