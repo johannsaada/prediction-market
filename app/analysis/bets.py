@@ -11,7 +11,8 @@ one of the 45 nuggets of V10_RULES, chosen on 11 Dec from the nights of 18 Nov t
 of one version, at least 20 bets on 7 nights, +1 % or more, the 45 most reliable that each add bets to the
 ones before). A bet taken by several versions (the same side of the same market) counts once, in "pepite"
 the first nugget that picked it. It is judged only on the nights from 11 Dec, never seen when choosing.
-v10.1 is the same with only the nuggets of more than 100 bets on those nights (26 of the 45).
+v10.1 is the same with only the nuggets of more than 100 bets on those nights (26 of the 45), v10.2 (added on
+13 Dec, from the same night of 11 Dec) with only those of more than 500 bets (7 of the 45).
 """
 
 import re
@@ -83,8 +84,8 @@ V10_RULES = (
     ("v9", {"league_name": "Italie D1 (Serie A)"}, 214),
 )
 # derived version -> (id offset: its bet is the offset + the id of the bet it copies, fewest bets a nugget needs)
-# v10.1 is v10 with only the nuggets of more than 100 bets
-DERIVED = {"v10": (100_000_000, 0), "v10.1": (200_000_000, 101)}
+# v10.1 / v10.2 are v10 with only the nuggets of more than 100 / 500 bets
+DERIVED = {"v10": (100_000_000, 0), "v10.1": (200_000_000, 101), "v10.2": (300_000_000, 501)}
 # how long before the game (as on the site, web/app.js DELAYS)
 DELAYS = ((60, "moins d'1 h"), (180, "1 à 3 h"), (360, "3 à 6 h"), (float("inf"), "6 h et plus"))
 NO_SELLER = 0.25
@@ -210,7 +211,7 @@ def nugget(bet: dict, least: int = 0) -> str | None:
 
 
 def derived(bets: list[dict], version: str) -> list[dict]:
-    """The bets of v10 / v10.1: one per side of a market picked by a nugget, the first that counts if there is one."""
+    """The bets of v10 / v10.1 / v10.2: one per side of a market picked by a nugget, the first that counts if there is one."""
     offset, least = DERIVED[version]
     best = {}
     for b in bets:

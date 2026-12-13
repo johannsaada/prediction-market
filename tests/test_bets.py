@@ -112,7 +112,7 @@ def test_v10_takes_the_nugget_bets_once():
     conn.execute("DELETE FROM predictions WHERE token_id IN ('t1', 't2')")
     bets = load_bets(conn)
     v10 = [b for b in bets if b["version"] == "v10"]
-    assert len(v10) == 1 and len(bets) == 6  # 4 bets of the versions + 1 of v10 + 1 of v10.1
+    assert len(v10) == 1 and len(bets) == 7  # 4 bets of the versions + 1 of v10, v10.1 and v10.2
     assert v10[0]["pepite"] == "v7 · spreads · 70 c et plus" and v10[0]["id"] == 100_000_001
     assert v10[0]["status"] == "gagné" and v10[0]["night"] == "2026-12-11"
     assert all(b["pepite"] is None for b in bets if not b["version"].startswith("v10"))
@@ -126,3 +126,8 @@ def test_v10_1_keeps_the_nuggets_of_more_than_100_bets():
     assert nugget(big, 101) == nugget(big) == "v7 · spreads · 70 c et plus"
     assert nugget(small) == "v7 · both_teams_to_score · moins d'1 h" and nugget(small, 101) is None
     assert sum(n > 100 for *_, n in V10_RULES) == 26
+
+
+def test_v10_2_keeps_the_nuggets_of_more_than_500_bets():
+    from app.analysis.bets import DERIVED, V10_RULES
+    assert DERIVED["v10.2"][1] == 501 and sum(n > 500 for *_, n in V10_RULES) == 7
