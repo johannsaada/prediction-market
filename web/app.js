@@ -310,10 +310,15 @@ function games(rows) {
     g.versions.set(v, (g.versions.get(v) || 0) + 1);
     const sc = D.columns.score ? val("score", i) : null;
     if (sc && !g.score) g.score = parseScore(sc);
+    const dt = D.columns.detail ? val("detail", i) : null;
+    if (dt && !g.detail) g.detail = JSON.parse(dt);
   }
   const now = Date.now();
   for (const g of out.values()) {
     g.stats = stats(g.a);
+    // no live score (games older than 36 h): the one kept by the runs (scripts/game_details.py)
+    const d = g.detail;
+    if (d && d.a != null && (!g.score || g.score.a == null || d.state === "post")) g.score = { state: d.state === "post" ? "post" : d.state === "in" ? "started" : "pre", detail: "", a: d.a, b: d.b };
     // no ESPN score: guess the state from the clock and the bets
     g.state = g.score ? g.score.state : g.a.open === 0 ? "post" : g.start && g.start > now ? "pre" : "started";
   }
@@ -333,6 +338,31 @@ function teams(g) {
   const lead = (x, y) => (g.state === "post" && x > y ? " lead" : "");
   return `<div class="teams"><div class="team${has ? lead(sc.a, sc.b) : ""}"><span>${esc(a)}</span><b class="num">${has ? sc.a : ""}</b></div>`
     + `<div class="team${has ? lead(sc.b, sc.a) : ""}"><span>${esc(b)}</span><b class="num">${has ? sc.b : ""}</b></div></div>`;
+}
+
+// what happened in the game, kept by the runs (scripts/game_details.py): the score of each period, or for
+// soccer the goals and red cards with their minute and the score at half-time
+const KINDS = { goal: "But", pen: "But (pén.)", own: "But contre son camp", red: "Carton rouge" };
+function gameDetail(g) {
+  const d = g.detail;
+  if (!d) return "";
+  const [a, b = ""] = g.match.split(/ vs\.? /);
+  let out = "";
+  if (d.periods && d.periods.length) {
+    const head = d.periods.map((_, k) => `<th class="num">${k + 1}</th>`).join("") + `<th class="num">Total</th>`;
+    const row = (name, j, tot) => `<tr><td class="wide">${esc(name)}</td>${d.periods.map((p) => `<td class="num">${p[j] ?? ""}</td>`).join("")}<td class="num key">${tot ?? ""}</td></tr>`;
+    out += `<table class="periods"><thead><tr><th>Par période</th>${head}</tr></thead><tbody>${row(a, 0, d.a)}${row(b, 1, d.b)}</tbody></table>`;
+  }
+  if (g.sport === "Foot" && d.a != null) {
+    const first = (p) => { const m = /^(\d+)'/.exec(p[0] || ""); return m && +m[1] <= 45; };
+    const ht = d.plays.filter((p) => p[2] !== "red" && first(p));
+    const half = `${ht.filter((p) => p[1] === "a").length} – ${ht.filter((p) => p[1] === "b").length}`;
+    const items = d.plays.map((p) => `<li class="${p[2] === "red" ? "red" : ""}"><span class="num min">${esc(p[0] || "")}</span>`
+      + `<span>${KINDS[p[2]] || esc(p[2])}${p[3] ? ` · ${esc(p[3])}` : ""}</span><span class="muted">${esc(p[1] === "a" ? a : p[1] === "b" ? b : "")}</span></li>`).join("");
+    out += `<div class="plays"><p class="small muted">Mi-temps <b class="num">${half}</b></p>`
+      + (items ? `<ol>${items}</ol>` : `<p class="small muted">Aucun but.</p>`) + `</div>`;
+  }
+  return out ? `<div class="game-detail">${out}</div>` : "";
 }
 
 const pill = (s) => `<span class="pill ${s === "gagné" ? "won" : s === "perdu" ? "lost" : s === "en cours" ? "open" : ""}">${esc(s)}</span>`;
@@ -414,7 +444,7 @@ function gameCard(g) {
     + `<div class="game-top"><span class="muted small">${esc(g.league)}</span>${stateTag(g)}</div>${teams(g)}`
     + `<div class="game-foot"><span class="vlist">${versionCounts(g)}</span>`
     + `<span class="num ${s.n ? tone(s.pnl) : "muted"}">${s.n ? money(s.pnl) : `${N0.format(g.a.open)} en cours`}</span></div></button>`
-    + (unfolded ? `<div class="game-bets">${betsTable(g.rows)}</div>` : "") + `</article>`;
+    + (unfolded ? `${gameDetail(g)}<div class="game-bets">${betsTable(g.rows)}</div>` : "") + `</article>`;
 }
 
 /* ---------- screen 2: versions ---------- */
@@ -773,7 +803,7 @@ function renderMatches(rows) {
       + `<span class="num mcount">${N0.format(g.a.all)} pari${g.a.all > 1 ? "s" : ""}<small>${g.a.open ? `${N0.format(g.a.open)} en cours` : `${N0.format(s.won)} gagnés`}</small></span>`
       + `<span class="num mpnl ${s.n ? tone(s.pnl) : "muted"}">${s.n ? money(s.pnl) : "—"}</span>`
       + `<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>`
-      + (unfolded ? `<div class="game-bets">${betsTable(g.rows)}</div>` : "") + `</article>`;
+      + (unfolded ? `${gameDetail(g)}<div class="game-bets">${betsTable(g.rows)}</div>` : "") + `</article>`;
   }).join("") || `<p class="empty card">Aucun match pour ces filtres.</p>`;
   $("range").textContent = list.length ? `${N0.format(S.page * MATCH_PAGE + 1)}-${N0.format(S.page * MATCH_PAGE + shown.length)} sur ${N0.format(list.length)} matchs` : "";
   $("prev").disabled = S.page === 0;

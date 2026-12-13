@@ -173,6 +173,9 @@ def load_bets(conn: sqlite3.Connection, strategies: dict = VERSIONS) -> list[dic
         ORDER BY pp.id
         """, tuple(strategies)).fetchall()
     names = titles(conn, [(r["event_slug"], r["question"]) for r in rows])
+    # what happened in the game (scripts.game_details), when ESPN knows it
+    has = conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'game_details'").fetchone()  # read-only copies may lack it
+    details = {tuple(r[:3]): r[3] for r in conn.execute("SELECT league, match, start_time, detail FROM game_details")} if has else {}
     bets = []
     for r in rows:
         version, col = strategies[r["strategy"]]
@@ -192,7 +195,7 @@ def load_bets(conn: sqlite3.Connection, strategies: dict = VERSIONS) -> list[dic
             "full_10": int(full_10(r)), "rule": rule(r, r[col]),
             # what the site needs to resolve an open bet and find its game (web/live.py)
             "market_id": r["market_id"], "outcome": r["outcome"], "contracts": r["contracts"],
-            "start_time": r["start_time"], "pepite": None,
+            "start_time": r["start_time"], "pepite": None, "detail": details.get((league, match, r["start_time"])),
         })
     return bets + [d for name in DERIVED for d in derived(bets, name)]
 

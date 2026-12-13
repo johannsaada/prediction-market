@@ -78,6 +78,19 @@ CREATE TABLE IF NOT EXISTS paper_positions (
     pnl         REAL
 );
 
+-- what happened in the games we bet on (scripts.game_details): the ESPN score, the score of each period and
+-- the soccer goals and red cards with their minute, in the order of the match title ("A vs. B": a then b)
+CREATE TABLE IF NOT EXISTS game_details (
+    league      TEXT NOT NULL,
+    match       TEXT NOT NULL,  -- the title of the site ("Heat vs. Cavaliers")
+    start_time  TEXT NOT NULL,
+    espn_id     TEXT,
+    state       TEXT,           -- pre / in / post
+    detail      TEXT,           -- JSON: {"state", "a", "b", "periods": [[a, b], ...], "plays": [[minute, "a"/"b", kind, player], ...]}
+    updated_at  TEXT NOT NULL,
+    PRIMARY KEY (league, match, start_time)
+);
+
 CREATE INDEX IF NOT EXISTS idx_tokens_market ON tokens(market_id);
 CREATE INDEX IF NOT EXISTS idx_markets_event ON markets(event_id);
 CREATE INDEX IF NOT EXISTS idx_paper_status ON paper_positions(status);

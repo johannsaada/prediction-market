@@ -104,7 +104,31 @@ def parse_game(event: dict[str, Any]) -> dict[str, Any]:
         "total": _line(_close(tot.get("over"), "line")) if tot else o.get("overUnder"),
         "over_odds": _odds(_close(tot.get("over"))),
         "under_odds": _odds(_close(tot.get("under"))),
+        # the score of each period (basketball, American football, hockey; none for soccer)
+        "home_periods": _periods(comp, "home"),
+        "away_periods": _periods(comp, "away"),
+        "plays": _plays(comp),
     }
+
+
+def _periods(comp: dict, side: str) -> list[float]:
+    c = next((c for c in comp["competitors"] if c["homeAway"] == side), {})
+    return [ls.get("value") for ls in c.get("linescores") or []]
+
+
+def _plays(comp: dict) -> list[dict]:
+    """Soccer goals and red cards in order: minute ("45'+2'"), side scoring (an own goal counts for the
+    other side, as ESPN files it), kind (goal / pen / own / red), player."""
+    sides = {c["team"]["id"]: c["homeAway"] for c in comp["competitors"]}
+    out = []
+    for d in comp.get("details") or []:
+        if not (d.get("scoringPlay") or d.get("redCard")) or d.get("shootout"):
+            continue
+        kind = "red" if d.get("redCard") else "own" if d.get("ownGoal") else "pen" if d.get("penaltyKick") else "goal"
+        who = (d.get("athletesInvolved") or [{}])[0]
+        out.append({"clock": (d.get("clock") or {}).get("displayValue"), "side": sides.get((d.get("team") or {}).get("id")),
+                    "kind": kind, "who": who.get("shortName") or who.get("displayName")})
+    return out
 
 
 def scoreboard(client: httpx.Client, league: str, dates: list[str]) -> list[dict[str, Any]]:

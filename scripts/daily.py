@@ -11,6 +11,7 @@ Usage: python -m scripts.daily morning|evening|late|extra
   late (every hour): v8 picks and v8.1 orders on the games starting within 75 minutes, then the v8.1 orders whose
                      game has started (filled or not, from the real trades: maker_fill), then settle the bets
                      whose market resolved.
+  Every run ends with game_details: the score, periods, goals and red cards of the games we bet on.
   extra (by hand): only the bets of versions started after the evening run (see STEPS).
 """
 
@@ -22,10 +23,11 @@ from pathlib import Path
 REPORTS = Path("data/reports")
 STEPS = {
     "morning": [("maker_fill", None), ("sports_report", "sport"), ("outsider_report", "outsiders"), ("ranking", None), ("bilan_sports", None), ("clv", None),
-                ("report_html", None), ("export_predictions", None)],
+                ("report_html", None), ("export_predictions", None), ("game_details", None)],
     "evening": [("collect_markets", None), ("snapshot_tonight", None), ("sports_predict", None),
-                ("sports_predict --late", None), ("settle", None), ("report_html", None), ("export_predictions", None)],
-    "late": [("sports_predict --late", None), ("maker_fill", None), ("settle", None)],
+                ("sports_predict --late", None), ("settle", None), ("report_html", None), ("export_predictions", None),
+                ("game_details", None)],
+    "late": [("sports_predict --late", None), ("maker_fill", None), ("settle", None), ("game_details", None)],
     # a new version started after tonight's evening run (here v7.1: a copy of the v7 bets it keeps)
     "extra": [("start_v71", None), ("settle", None), ("report_html", None)],
 }
