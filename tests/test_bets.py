@@ -47,7 +47,7 @@ def test_statuses_and_fields():
     assert [b["status"] for b in bets] == ["gagné", "pas 10 $", "annulé", "carnet vide", "en cours"]
     won = bets[0]
     assert won["version"] == "v8" and won["night"] == "2026-11-28" and won["sport"] == "Basket"
-    assert won["league"] == "nba" and won["league_name"] == "NBA" and won["band"] == "50-70 c"
+    assert won["league"] == "nba" and won["league_name"] == "NBA" and won["band"] == "60-70 c"
     assert won["match"] == "Lakers vs. Celtics" and won["market"] == "O/U 220.5 -> Over"
     assert round(won["price"], 4) == 0.60 and round(won["pnl"], 2) == round(10 / 0.6 - 10, 2)
     assert won["minutes_before"] == 450 and won["full_10"] == 1
@@ -55,8 +55,8 @@ def test_statuses_and_fields():
 
 
 def test_band_edges_and_sports():
-    assert [band(p) for p in (0.0, 0.0999, 0.10, 0.30, 0.50, 0.70, 0.99)] == \
-        ["0-10 c", "0-10 c", "10-30 c", "30-50 c", "50-70 c", "70 c et plus", "70 c et plus"]
+    assert [band(p) for p in (0.0, 0.0999, 0.10, 0.35, 0.50, 0.70, 0.899, 0.90, 0.95, 0.99)] == \
+        ["0-10 c", "0-10 c", "10-20 c", "30-40 c", "50-60 c", "70-80 c", "80-90 c", "90-95 c", "95-100 c", "95-100 c"]
     assert [sport(x) for x in ("nba", "cbb", "cwbb", "nfl", "cfb", "nhl", "ucl")] == \
         ["Basket", "Basket", "Basket", "Football US", "Football US", "Hockey", "Foot"]
 
@@ -121,8 +121,8 @@ def test_v10_takes_the_nugget_bets_once():
 def test_v10_1_keeps_the_nuggets_of_more_than_100_bets():
     from app.analysis.bets import V10_RULES, nugget
     base = {"sport": "Foot", "league_name": "MLS", "minutes_before": 30}
-    big = {**base, "version": "v7", "market_type": "spreads", "band": "70 c et plus", "minutes_before": 30}
-    small = {**base, "version": "v7", "market_type": "both_teams_to_score", "band": "50-70 c", "minutes_before": 30}
+    big = {**base, "version": "v7", "market_type": "spreads", "price": 0.75}
+    small = {**base, "version": "v7", "market_type": "both_teams_to_score", "price": 0.6}
     assert nugget(big, 101) == nugget(big) == "v7 · spreads · 70 c et plus"
     assert nugget(small) == "v7 · both_teams_to_score · moins d'1 h" and nugget(small, 101) is None
     assert sum(n > 100 for *_, n in V10_RULES) == 26

@@ -89,7 +89,11 @@ DERIVED = {"v10": (100_000_000, 0), "v10.1": (200_000_000, 101), "v10.2": (300_0
 # how long before the game (as on the site, web/app.js DELAYS)
 DELAYS = ((60, "moins d'1 h"), (180, "1 à 3 h"), (360, "3 à 6 h"), (float("inf"), "6 h et plus"))
 NO_SELLER = 0.25
-BANDS = ((0.10, "0-10 c"), (0.30, "10-30 c"), (0.50, "30-50 c"), (0.70, "50-70 c"), (2.0, "70 c et plus"))
+# price bands of 10 c, of 5 c above 90 c (13 Dec; before: 0-10, 10-30, 30-50, 50-70, 70 and more)
+BANDS = ((0.10, "0-10 c"), (0.20, "10-20 c"), (0.30, "20-30 c"), (0.40, "30-40 c"), (0.50, "40-50 c"), (0.60, "50-60 c"),
+         (0.70, "60-70 c"), (0.80, "70-80 c"), (0.90, "80-90 c"), (0.95, "90-95 c"), (2.0, "95-100 c"))
+# the bands the v10 nuggets were chosen with on 11 Dec, kept for them
+V10_BANDS = ((0.10, "0-10 c"), (0.30, "10-30 c"), (0.50, "30-50 c"), (0.70, "50-70 c"), (2.0, "70 c et plus"))
 SPORTS = {"nba": "Basket", "cbb": "Basket", "cwbb": "Basket", "nfl": "Football US", "cfb": "Football US",
           "nhl": "Hockey"}
 FULL_10_ONLY = set(VERSIONS)
@@ -125,8 +129,8 @@ def titles(conn: sqlite3.Connection, questions: list[tuple[str, str]]) -> dict[s
     return out
 
 
-def band(price: float) -> str:
-    return next(name for top, name in BANDS if price < top)
+def band(price: float, bands: tuple = BANDS) -> str:
+    return next(name for top, name in bands if price < top)
 
 
 def sport(league: str) -> str:
@@ -213,7 +217,7 @@ NAMES = [name_of(v, c) for v, c, _ in V10_RULES]  # most reliable first
 
 def nugget(bet: dict, least: int = 0) -> str | None:
     """Name of the first v10 nugget of at least `least` bets the bet falls in ("v8 · NFL · moins d'1 h"), or None."""
-    fields = {**bet, "delay": delay(bet["minutes_before"])}
+    fields = {**bet, "delay": delay(bet["minutes_before"]), "band": band(bet["price"], V10_BANDS)}
     for version, criteria, n in V10_RULES:
         if n >= least and bet["version"] == version and all(fields[k] == v for k, v in criteria.items()):
             return name_of(version, criteria)

@@ -180,6 +180,7 @@ function buildControls() {
   const nights = D.values.night || [];
   options($("league"), [...leagueNames].sort((a, b) => a[1].localeCompare(b[1], "fr")), "Toutes", S.league);
   options($("type"), (D.values.market_type || []).map((t) => [t, typeLabel(t)]).sort((a, b) => a[1].localeCompare(b[1], "fr")), "Tous", S.type);
+  if (S.band && !(D.values.band || []).includes(S.band)) S.band = "";  // a band saved before the 10 c bands (13 Dec)
   options($("band"), (D.values.band || []).map((b) => [b, b]), "Toutes", S.band);
   options($("delay"), D.values.delay.map((b) => [b, b]), "Tous", S.delay);
   options($("full"), FULL, null, S.full);
