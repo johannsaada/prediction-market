@@ -40,7 +40,8 @@ const $ = (id) => document.getElementById(id);
 const nf = (d) => new Intl.NumberFormat("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
 const N0 = nf(0), N1 = nf(1), N2 = nf(2);
 const sign = (v, s) => (v > 0 ? "+" : v < 0 ? MINUS : "") + s;
-const money = (v, d = 0) => sign(Math.round(v * 10 ** d) === 0 ? 0 : v, `${(d ? N2 : N0).format(Math.abs(v))} $`);
+// to the cent everywhere; only the chart axes are rounded to the dollar
+const money = (v, d = 2) => sign(Math.round(v * 10 ** d) === 0 ? 0 : v, `${(d ? N2 : N0).format(Math.abs(v))} $`);
 const plain$ = (v) => `${N0.format(v)} $`;
 const pct = (v) => `${N1.format(v * 100)} %`;
 const spct = (v) => sign(Math.round(v * 1000) === 0 ? 0 : v, `${N1.format(Math.abs(v) * 100)} %`);
@@ -548,7 +549,7 @@ function renderBars(per) {
   let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gain ou perte de chaque nuit par version">`;
   for (const v of yt) {
     svg += `<line class="grid" x1="${padL}" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" shape-rendering="crispEdges"/>`;
-    svg += `<text x="${padL - 10}" y="${y(v) + 4}" text-anchor="end">${money(v)}</text>`;
+    svg += `<text x="${padL - 10}" y="${y(v) + 4}" text-anchor="end">${money(v, 0)}</text>`;
   }
   const step = Math.max(1, Math.ceil(nights.length / Math.floor((W - padL - padR) / 64)));
   let labels = "";
@@ -635,7 +636,7 @@ function drawCurve(el, nights, series) {
   let svg = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Gain ou perte cumulé par version">`;
   for (const v of yt) {
     svg += `<line class="${v === 0 ? "zero" : "grid"}" x1="${padL}" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" shape-rendering="crispEdges"/>`;
-    svg += `<text x="${padL - 10}" y="${y(v) + 4}" text-anchor="end">${money(v)}</text>`;
+    svg += `<text x="${padL - 10}" y="${y(v) + 4}" text-anchor="end">${money(v, 0)}</text>`;
   }
   const step = Math.max(1, Math.ceil(nights.length / Math.floor((W - padL - padR) / 64)));
   nights.forEach((n, k) => { if (k % step === 0) svg += `<text x="${x(k)}" y="${H - 8}" text-anchor="middle">${nightLabel(n)}</text>`; });
