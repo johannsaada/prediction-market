@@ -9,8 +9,8 @@ v8.1 buys with a resting order: it counts only when real trades filled the whole
 v10 (from the night of 11 Dec) places no order of its own: it is the bets of the other versions that fall in
 one of the 45 nuggets of V10_RULES, chosen on 11 Dec from the nights of 18 Nov to 10 Dec (one or two criteria
 of one version, at least 20 bets on 7 nights, +1 % or more, the 45 most reliable that each add bets to the
-ones before). A bet taken by several versions (the same side of the same market) counts once, in "pepite"
-the first nugget that picked it. It is judged only on the nights from 11 Dec, never seen when choosing.
+ones before). A market counts once, whichever versions bet on it: the side of the most reliable nugget
+that picked it (from 13 Dec, also for the nights before), its name in "pepite". It is judged only on the nights from 11 Dec, never seen when choosing.
 v10.1 is the same with only the nuggets of more than 100 bets on those nights (26 of the 45), v10.2 (added on
 13 Dec, from the same night of 11 Dec) with only those of more than 500 bets (7 of the 45).
 """
@@ -201,24 +201,33 @@ def delay(minutes: int | None) -> str:
     return "inconnu" if minutes is None else next(name for top, name in DELAYS if minutes < top)
 
 
+def name_of(version: str, criteria: dict) -> str:
+    return " · ".join([version, *criteria.values()])
+
+
+NAMES = [name_of(v, c) for v, c, _ in V10_RULES]  # most reliable first
+
+
 def nugget(bet: dict, least: int = 0) -> str | None:
     """Name of the first v10 nugget of at least `least` bets the bet falls in ("v8 · NFL · moins d'1 h"), or None."""
     fields = {**bet, "delay": delay(bet["minutes_before"])}
     for version, criteria, n in V10_RULES:
         if n >= least and bet["version"] == version and all(fields[k] == v for k, v in criteria.items()):
-            return " · ".join([version, *criteria.values()])
+            return name_of(version, criteria)
     return None
 
 
 def derived(bets: list[dict], version: str) -> list[dict]:
-    """The bets of v10 / v10.1 / v10.2: one per side of a market picked by a nugget, the first that counts if there is one."""
+    """The bets of v10 / v10.1 / v10.2: one per market picked by a nugget."""
     offset, least = DERIVED[version]
     best = {}
     for b in bets:
         if b["night"] < V10_FROM or not (name := nugget(b, least)):
             continue
-        key = (b["market_id"], b["outcome"])
-        rank = (b["rule"] is not None, b["id"])
+        # one side per market: two nuggets on the two sides would only pay the spread twice (v9 Sevilla -1.5
+        # at 27 c, v7 Elche +1.5 at 76 c, 12 Dec); the side of the most reliable nugget wins, then a bet that counts
+        key = b["market_id"]
+        rank = (NAMES.index(name), b["rule"] is not None, b["id"])
         if key not in best or rank < best[key][0]:
             best[key] = (rank, {**b, "id": offset + b["id"], "version": version, "pepite": name})
     return sorted((b for _, b in best.values()), key=lambda b: b["id"])

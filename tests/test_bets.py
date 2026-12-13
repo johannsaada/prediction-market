@@ -113,7 +113,7 @@ def test_v10_takes_the_nugget_bets_once():
     bets = load_bets(conn)
     v10 = [b for b in bets if b["version"] == "v10"]
     assert len(v10) == 1 and len(bets) == 7  # 4 bets of the versions + 1 of v10, v10.1 and v10.2
-    assert v10[0]["pepite"] == "v7 · spreads · 70 c et plus" and v10[0]["id"] == 100_000_001
+    assert v10[0]["pepite"] == "v8 · NFL · spreads" and v10[0]["id"] == 100_000_002  # more reliable than v7's
     assert v10[0]["status"] == "gagné" and v10[0]["night"] == "2026-12-11"
     assert all(b["pepite"] is None for b in bets if not b["version"].startswith("v10"))
 
@@ -131,3 +131,17 @@ def test_v10_1_keeps_the_nuggets_of_more_than_100_bets():
 def test_v10_2_keeps_the_nuggets_of_more_than_500_bets():
     from app.analysis.bets import DERIVED, V10_RULES
     assert DERIVED["v10.2"][1] == 501 and sum(n > 500 for *_, n in V10_RULES) == 7
+
+
+def test_v10_takes_one_side_per_market():
+    # v9.6 Liga spreads (8th nugget) on Sevilla -1.5, v7 spreads 70 c et plus (19th) on Elche: v10 keeps Sevilla
+    conn = db(
+        ("sports_v96", 0.27, "closed", 0.0, 1000.0, 0.27, "lal-elc-sev-2026-12-12"),
+        ("sports_v7", 0.76, "closed", 1.0, 1000.0, 0.76, "lal-elc-sev-2026-12-12"),
+    )
+    conn.execute("UPDATE predictions SET market_type = 'spreads', market_id = 'm0', taken_at = '2026-12-12T15:00:00+00:00',"
+                 " start_time = '2026-12-12T20:00:00Z'")
+    conn.execute("UPDATE paper_positions SET market_id = 'm0', opened_at = '2026-12-12T15:00:00+00:00'")
+    conn.execute("UPDATE paper_positions SET outcome = 'NO' WHERE id = 2")
+    v10 = [b for b in load_bets(conn) if b["version"] == "v10"]
+    assert [(b["pepite"], b["outcome"]) for b in v10] == [("v9.6 · Espagne D1 (Liga) · spreads", "YES")]
