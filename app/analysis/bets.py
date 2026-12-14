@@ -12,7 +12,8 @@ of one version, at least 20 bets on 7 nights, +1 % or more, the 45 most reliable
 ones before). A market counts once, whichever versions bet on it: the side of the most reliable nugget
 that picked it (from 13 Dec, also for the nights before), its name in "pepite". It is judged only on the nights from 11 Dec, never seen when choosing.
 v10.1 is the same with only the nuggets of more than 100 bets on those nights (26 of the 45), v10.2 (added on
-13 Dec, from the same night of 11 Dec) with only those of more than 500 bets (7 of the 45).
+13 Dec, from the same night of 11 Dec) with only those of more than 500 bets (7 of the 45). v10.3 (14 Dec, from
+the night of 14 Dec) is v10 without the 12 nuggets of the v9 family (v9, v9.6, v9.7, v9.9): 33 of the 45.
 """
 
 import re
@@ -83,9 +84,11 @@ V10_RULES = (
     ("v7", {"league_name": "France D1 (Ligue 1)", "market_type": "first_half_totals"}, 45),
     ("v9", {"league_name": "Italie D1 (Serie A)"}, 214),
 )
-# derived version -> (id offset: its bet is the offset + the id of the bet it copies, fewest bets a nugget needs)
-# v10.1 / v10.2 are v10 with only the nuggets of more than 100 / 500 bets
-DERIVED = {"v10": (100_000_000, 0), "v10.1": (200_000_000, 101), "v10.2": (300_000_000, 501)}
+# derived version -> (id offset: its bet is the offset + the id of the bet it copies, fewest bets a nugget needs,
+# first night, families left out). v10.1 / v10.2 are v10 with only the nuggets of more than 100 / 500 bets;
+# v10.3 is v10 without the v9 family, whose nuggets lost on the nights of 11-13 Dec (-385 $ of v10's -746 $)
+DERIVED = {"v10": (100_000_000, 0, V10_FROM, ()), "v10.1": (200_000_000, 101, V10_FROM, ()),
+           "v10.2": (300_000_000, 501, V10_FROM, ()), "v10.3": (400_000_000, 0, "2026-12-14", ("v9",))}
 # how long before the game (as on the site, web/app.js DELAYS)
 DELAYS = ((60, "moins d'1 h"), (180, "1 à 3 h"), (360, "3 à 6 h"), (float("inf"), "6 h et plus"))
 NO_SELLER = 0.25
@@ -225,11 +228,12 @@ def nugget(bet: dict, least: int = 0) -> str | None:
 
 
 def derived(bets: list[dict], version: str) -> list[dict]:
-    """The bets of v10 / v10.1 / v10.2: one per market picked by a nugget."""
-    offset, least = DERIVED[version]
+    """The bets of v10 / v10.1 / v10.2 / v10.3: one per market picked by a nugget."""
+    offset, least, since, skip = DERIVED[version]
     best = {}
     for b in bets:
-        if b["night"] < V10_FROM or not (name := nugget(b, least)):
+        # a nugget is of the version of the bet: leaving out a family leaves out its bets
+        if b["night"] < since or b["version"].split(".")[0] in skip or not (name := nugget(b, least)):
             continue
         # one side per market: two nuggets on the two sides would only pay the spread twice (v9 Sevilla -1.5
         # at 27 c, v7 Elche +1.5 at 76 c, 12 Dec); the side of the most reliable nugget wins, then a bet that counts

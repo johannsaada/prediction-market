@@ -133,6 +133,26 @@ def test_v10_2_keeps_the_nuggets_of_more_than_500_bets():
     assert DERIVED["v10.2"][1] == 501 and sum(n > 500 for *_, n in V10_RULES) == 7
 
 
+def test_v10_3_leaves_out_the_v9_family_from_14_dec():
+    # a v9 bet of the Brésil D1 nugget and a v8 NFL spreads bet: v10 takes both, v10.3 only the v8 one, and only from 14 Dec
+    conn = db(
+        ("sports_v9", 0.40, "closed", 1.0, 1000.0, 0.40, "bra-fla-pal-2026-12-14"),
+        ("sports_v8", 0.75, "closed", 1.0, 1000.0, 0.75, "nfl-buf-kc-2026-12-14"),
+        ("sports_v8", 0.75, "closed", 1.0, 1000.0, 0.75, "nfl-buf-kc-2026-12-13"),
+    )
+    conn.execute("UPDATE predictions SET market_type = 'spreads'")
+    for i, night in enumerate(("14", "14", "13")):
+        stamp = f"2026-12-{night}T19:00:00+00:00"
+        conn.execute("UPDATE paper_positions SET opened_at = ? WHERE token_id = ?", (stamp, f"t{i}"))
+        conn.execute("UPDATE predictions SET taken_at = ?, start_time = ? WHERE token_id = ?",
+                     (stamp, f"2026-12-{int(night) + 1}T01:00:00Z", f"t{i}"))
+    bets = load_bets(conn)
+    pick = lambda v: [(b["night"], b["pepite"]) for b in bets if b["version"] == v]  # noqa: E731
+    assert pick("v10") == [("2026-12-14", "v9 · Brésil D1"), ("2026-12-14", "v8 · NFL · spreads"),
+                           ("2026-12-13", "v8 · NFL · spreads")]
+    assert pick("v10.3") == [("2026-12-14", "v8 · NFL · spreads")]
+
+
 def test_v10_takes_one_side_per_market():
     # v9.6 Liga spreads (8th nugget) on Sevilla -1.5, v7 spreads 70 c et plus (19th) on Elche: v10 keeps Sevilla
     conn = db(
