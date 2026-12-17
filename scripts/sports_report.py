@@ -26,7 +26,7 @@ from app.paper.portfolio import settle
 from scripts.export_predictions import night_of
 
 # The versions shown (the others stopped on 29 Nov); each counts only the bets where the whole $10 was on sale.
-STRATEGIES = {"sports_v4": "p_v4", "sports_v7": "p_v6", "sports_v8": "p_v6", "sports_v81": "p_v6", "sports_v71": "p_v6", "sports_v82": "p_v6", "sports_v9": "p_model",
+STRATEGIES = {"sports_v4": "p_v4", "sports_v7": "p_v6", "sports_v8": "p_v6", "sports_v81": "p_v6", "sports_v71": "p_v6", "sports_v82": "p_v6", "sports_v83": "p_v6", "sports_v9": "p_model",
               "sports_v96": "p_model", "sports_v97": "p_model", "sports_v99": "p_model"}
 VALUE_EDGE = 0.03
 NO_SELLER = 0.25

@@ -97,6 +97,16 @@ def test_every_version_needs_the_whole_10():
     assert round(bets[2]["price"], 4) == 0.59
 
 
+def test_v8_3_counts_like_v8_1():
+    # a resting order 2 c under the ask: it counts only when real trades filled the whole $10
+    conn = db(("sports_v83", 0.58, "closed", 1.0, None, 0.60, "nba-lal-bos-2026-11-28"),
+              ("sports_v83", 0.58, "closed", 1.0, None, 0.60, "nba-lal-bos-2026-11-28"))
+    conn.execute("UPDATE paper_positions SET cost = 4, contracts = 4 / 0.58, pnl = 4 / 0.58 - 4 WHERE id = 2")
+    bets = load_bets(conn)
+    assert [(b["version"], b["status"]) for b in bets] == [("v8.3", "gagné"), ("v8.3", "pas 10 $")]
+    assert round(bets[0]["price"], 4) == 0.58
+
+
 def test_v10_takes_the_nugget_bets_once():
     # v7 and v8 pick the same Over: v10 keeps one; v4 picks a market no nugget of v4 holds
     conn = db(

@@ -4,7 +4,7 @@ Same rules as scripts/sports_report.py: a game cancelled and refunded 50/50 is "
 best ask was more than NO_SELLER above our probability is "carnet vide" (nobody really sold at that
 price); both stay out of the results. Since 2 Dec every version counts only the bets where the whole
 $10 was on sale ("pas 10 $" otherwise): a real $10 order would not have got the others at that price.
-v8.1 buys with a resting order: it counts only when real trades filled the whole $10 (scripts.maker_fill).
+v8.1 and v8.3 buy with a resting order: they count only when real trades filled the whole $10 (scripts.maker_fill).
 
 v10 (from the night of 11 Dec) places no order of its own: it is the bets of the other versions that fall in
 one of the 45 nuggets of V10_RULES, chosen on 11 Dec from the nights of 18 Nov to 10 Dec (one or two criteria
@@ -30,6 +30,7 @@ VERSIONS = {
     "sports_v8": ("v8", "p_v6"),
     "sports_v81": ("v8.1", "p_v6"),
     "sports_v82": ("v8.2", "p_v6"),
+    "sports_v83": ("v8.3", "p_v6"),
     "sports_v9": ("v9", "p_model"),
     "sports_v96": ("v9.6", "p_model"),
     "sports_v97": ("v9.7", "p_model"),
@@ -100,7 +101,7 @@ V10_BANDS = ((0.10, "0-10 c"), (0.30, "10-30 c"), (0.50, "30-50 c"), (0.70, "50-
 SPORTS = {"nba": "Basket", "cbb": "Basket", "cwbb": "Basket", "nfl": "Football US", "cfb": "Football US",
           "nhl": "Hockey"}
 FULL_10_ONLY = set(VERSIONS)
-MAKER = {"sports_v5", "sports_v81"}  # bought with a resting order: the position holds what was filled
+MAKER = {"sports_v5", "sports_v81", "sports_v83"}  # bought with a resting order: the position holds what was filled
 STAKE = 10.0
 COUNTED = ("gagné", "perdu")  # the other statuses stay out of the results
 # "Heat vs. Cavaliers", "Heat vs. Cavaliers: O/U 238.5", "Heat vs. Cavaliers -> Cavaliers"; not "Spread: Heat (-1.5)"
