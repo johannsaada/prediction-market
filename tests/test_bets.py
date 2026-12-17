@@ -107,6 +107,13 @@ def test_v8_3_counts_like_v8_1():
     assert round(bets[0]["price"], 4) == 0.58
 
 
+def test_v7_2_and_v9_9_1_are_resting_orders():
+    conn = db(("sports_v72", 0.59, "closed", 1.0, None, 0.60, "nba-lal-bos-2026-11-28"),
+              ("sports_v991", 0.59, "closed", 0.0, None, 0.60, "nba-lal-bos-2026-11-28"))
+    bets = load_bets(conn)
+    assert [(b["version"], b["status"], b["full_10"]) for b in bets] == [("v7.2", "gagné", 1), ("v9.9.1", "perdu", 1)]
+
+
 def test_v10_takes_the_nugget_bets_once():
     # v7 and v8 pick the same Over: v10 keeps one; v4 picks a market no nugget of v4 holds
     conn = db(

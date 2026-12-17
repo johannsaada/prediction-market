@@ -18,6 +18,7 @@ Mis à jour le 2 décembre 2026 au soir. Les résultats couvrent les nuits jusqu
 | **v4** | `sports_v4` | 15 nov. | Tous les marchés de match : cotes Pinnacle ou DraftKings, nos stats et le prix Polymarket mélangés | Au prix affiché | ~4 500 | 42 845 | 76,1 % | 79,9 c | −20 285 $ | −4,7 $ |
 | **v7** | `sports_v7` | 19 nov. | Le pari de la v6 (v4 recalée par type de pari) | Au prix affiché, **seulement si l'écart vente/achat est de 2 c ou moins** | ~1 400 | 14 928 | 74,2 % | 75,1 c | −2 230 $ | −1,5 $ |
 | **v7.1** | `sports_v71` | 3 déc. | Le pari de la v7, **sans le basket, ni le score exact et le résultat à la mi-temps du foot** | Comme la v7 | | | | | | |
+| **v7.2** | `sports_v72` | 17 déc. | Le pari de la v7 | **Ordre posé 1 c sous le prix affiché** à 18 h, comme la v8.1, gardé jusqu'au match. Il compte seulement si de vrais vendeurs ont servi les 10 $ | | | | | | |
 | **v8** | `sports_v8` | 21 nov. | Le pari de la v7 | Comme la v7, mais **pris dans les 75 min avant le match** (prise toutes les heures) | ~1 900 | 20 991 | 76,5 % | 77,3 c | −2 705 $ | −1,3 $ |
 | **v8.1** | `sports_v81` | 2 déc. | Le pari de la v8 | **Ordre posé 1 c sous le prix affiché**, sans frais, gardé jusqu'au match. Il compte seulement si de vrais vendeurs ont servi les 10 $ | | | | | | |
 | **v8.2** | `sports_v82` | 3 déc. | Le pari de la v8, **sans le basket, ni le score exact et le résultat à la mi-temps du foot** | Comme la v8 | | | | | | |
@@ -26,6 +27,7 @@ Mis à jour le 2 décembre 2026 au soir. Les résultats couvrent les nuits jusqu
 | **v9.6** | `sports_v96` | 26 nov. | Comme la v9 | Comme la v9, seulement si les 10 $ sont en vente | ~450 | 2 990 | 44,6 % | 47,1 c | −2 924 $ | −9,8 $ |
 | **v9.7** | `sports_v97` | 26 nov. | Comme la v9, **sans les paris à 10-30 c** | Comme la v9.6 | ~400 | 2 537 | 49,7 % | 52,0 c | −2 082 $ | −8,2 $ |
 | **v9.9** | `sports_v99` | 2 déc. | Comme la v9, **seulement à 50 c ou plus** | Comme la v9.6 | ~200 | | | | | |
+| **v9.9.1** | `sports_v991` | 17 déc. | Le pari de la v9.9 | **Ordre posé 1 c sous le prix affiché** à 18 h, comme la v8.1, gardé jusqu'au match. Il compte seulement si de vrais vendeurs ont servi les 10 $ | | | | | | |
 | **v10** | aucune (calculée) | 11 déc. | **Aucun pari à elle** : les paris des autres versions qui tombent dans une des 45 pépites choisies le 11 déc. (liste dans `app/analysis/bets.py`, `V10_RULES`). Un même pari pris par plusieurs versions compte une fois ; la colonne `pepite` dit quelle pépite l'a choisi. Jugée seulement sur les nuits à partir du 11 déc. | Comme la version d'où vient le pari | | | | | | |
 | **v10.1** | aucune (calculée) | 11 déc. | La v10, **seulement avec les 26 pépites de plus de 100 paris** (du 18 nov. au 10 déc.) | Comme la version d'où vient le pari | | | | | | |
 | **v10.2** | aucune (calculée) | 11 déc. (ajoutée le 13) | La v10, **seulement avec les 7 pépites de plus de 500 paris** : v8 NFL (moins d'1 h, handicap, 70 c et plus), v7 handicap 70 c et plus, v7 NFL handicap, v9.9 70 c et plus, v8.1 basket | Comme la version d'où vient le pari | | | | | | |
@@ -110,6 +112,7 @@ Elles ont été arrêtées le 29 nov., au choix de l'utilisateur. Leurs probabil
 | **v10.2** | La v10, seulement les pépites de plus de 500 paris | Ajoutée le 13 déc., comptée depuis le 11 |
 | **v10.3** | La v10, sans les pépites de la famille v9 | Lancée le 14 déc. |
 | **v8.3** | v8.1 avec l'ordre 2 c sous le prix au lieu d'1 c | Lancée le 17 déc. |
+| **v7.2 / v9.9.1** | v7 / v9.9 avec l'ordre de la v8.1 (1 c sous le prix) | Lancées le 17 déc. |
 | **v7.1 / v8.2** | v7 / v8 sans le basket, le score exact et la mi-temps du foot | Lancées le 3 déc. |
 | Contrôle des carnets | 3 s après chaque pari, relire le carnet et calculer le vrai prix des 10 $ (table `fill_checks`) | Mesure depuis le 3 déc. |
 | **v11** | Nouvelles de dernière minute : compositions du foot environ 1 h avant, blessés NBA et NFL (ESPN). On parie quand la nouvelle est sortie mais que le prix n'a pas encore bougé | À construire |
