@@ -10,11 +10,6 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from openpyxl import Workbook
-from openpyxl.formatting.rule import CellIsRule
-from openpyxl.styles import Alignment, Font, PatternFill
-from openpyxl.utils import get_column_letter
-
 from app.connectors.polymarket.client import PolymarketClient
 from app.database.sqlite import connect
 
@@ -167,6 +162,13 @@ async def load_rows(strategies: tuple[str, ...] = ("sports_all",)) -> list[dict]
 
 
 async def export() -> None:
+    # imported here: the site (web.server, through app.analysis.bets) reads night_of and LEAGUES from this module
+    # and must start without openpyxl (on 17-20 Dec its live layer never ran under a Python without it)
+    from openpyxl import Workbook
+    from openpyxl.formatting.rule import CellIsRule
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
     rows = await load_rows(("sports_v4",))  # v2 stopped on 29 Nov; v4 also bets every game market
     wb = Workbook()
     head_font, head_fill = Font(bold=True, color="FFFFFF"), PatternFill("solid", fgColor="1F4E78")

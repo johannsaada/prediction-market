@@ -141,7 +141,7 @@ function showFresh(meta) {
   const old = Date.now() - at.getTime() > 2 * 3600 * 1000;
   // online, the phone's own look at ESPN and Polymarket (follow) is newer than the run's
   const liveTime = followedAt && (!meta.live_at || followedAt > meta.live_at) ? followedAt : meta.live_at;
-  const live = liveTime ? `Direct à ${hourFmt.format(new Date(liveTime))}` : "Pas de direct";
+  const live = liveTime ? `Direct à ${hourFmt.format(new Date(liveTime))}` : meta.live_error ? "Direct impossible" : "Pas de direct";
   $("fresh").innerHTML = `<b>${live}</b><br>Données du ${esc(stampFmt.format(at))}${meta.error ? "<br>mise à jour impossible" : ""}`;
   $("fresh-top").textContent = `${live} · données du ${stampFmt.format(at)}`;
   box.classList.toggle("stale", old || !!meta.error);

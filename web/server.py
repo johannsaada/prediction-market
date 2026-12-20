@@ -91,11 +91,11 @@ def refresh_loop() -> None:
 
 def live_loop() -> None:
     """Every LIVE by the wall clock: which open bets Polymarket resolved, and the score of each game."""
-    from web import live as layer
     last = 0.0
     while True:
         if time.time() - last >= LIVE and DATA.exists():
             try:
+                from web import live as layer  # in the try: a missing module shows on the page, not a silent stop
                 with lock:
                     conn = connect()
                 try:
