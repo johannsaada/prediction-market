@@ -23,6 +23,7 @@ Mis à jour le 2 décembre 2026 au soir. Les résultats couvrent les nuits jusqu
 | **v8.1** | `sports_v81` | 2 déc. | Le pari de la v8 | **Ordre posé 1 c sous le prix affiché**, sans frais, gardé jusqu'au match. Il compte seulement si de vrais vendeurs ont servi les 10 $ | | | | | | |
 | **v8.2** | `sports_v82` | 3 déc. | Le pari de la v8, **sans le basket, ni le score exact et le résultat à la mi-temps du foot** | Comme la v8 | | | | | | |
 | **v8.3** | `sports_v83` | 17 déc. | Le pari de la v8 | **Ordre posé 2 c sous le prix affiché** (la v8.1 : 1 c), sans frais, gardé jusqu'au match, derrière les ordres déjà posés à ce prix. Il compte seulement si de vrais vendeurs ont servi les 10 $ | | | | | | |
+| **v8.4** | `sports_v84` | 23 déc. | Le pari de la v8 | **Ordre posé 3 c sous le prix affiché**, comme la v8.3 (2 c) et la v8.1 (1 c). Il compte seulement si de vrais vendeurs ont servi les 10 $ | | | | | | |
 | **v9** | `sports_v9` | 22 nov. | Matchs où notre modèle v2 et Polymarket sont d'accord sur le vainqueur (à 2 c près) : les autres marchés du match (handicap, total, score exact…) où le modèle voit 0 à 6 c d'avance | Au prix affiché, si l'écart vente/achat est de 2 c ou moins | ~500 | 4 018 | 44,9 % | 46,4 c | −2 145 $ | −5,3 $ |
 | **v9.6** | `sports_v96` | 26 nov. | Comme la v9 | Comme la v9, seulement si les 10 $ sont en vente | ~450 | 2 990 | 44,6 % | 47,1 c | −2 924 $ | −9,8 $ |
 | **v9.7** | `sports_v97` | 26 nov. | Comme la v9, **sans les paris à 10-30 c** | Comme la v9.6 | ~400 | 2 537 | 49,7 % | 52,0 c | −2 082 $ | −8,2 $ |
@@ -112,6 +113,7 @@ Elles ont été arrêtées le 29 nov., au choix de l'utilisateur. Leurs probabil
 | **v10.2** | La v10, seulement les pépites de plus de 500 paris | Ajoutée le 13 déc., comptée depuis le 11 |
 | **v10.3** | La v10, sans les pépites de la famille v9 | Lancée le 14 déc. |
 | **v8.3** | v8.1 avec l'ordre 2 c sous le prix au lieu d'1 c | Lancée le 17 déc. |
+| **v8.4** | v8.1 avec l'ordre 3 c sous le prix | Lancée le 23 déc. |
 | **v7.2 / v9.9.1** | v7 / v9.9 avec l'ordre de la v8.1 (1 c sous le prix) | Lancées le 17 déc. |
 | **v7.1 / v8.2** | v7 / v8 sans le basket, le score exact et la mi-temps du foot | Lancées le 3 déc. |
 | Contrôle des carnets | 3 s après chaque pari, relire le carnet et calculer le vrai prix des 10 $ (table `fill_checks`) | Mesure depuis le 3 déc. |

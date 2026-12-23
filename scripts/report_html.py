@@ -79,7 +79,7 @@ Prix = coût d'un contrat Polymarket qui rapporte 1 $. Avantage = proba − prix
 « Annulé » = match remboursé 50/50, exclu aussi.</p>
 <div class="bar">
   <select id="night"></select>
-  <select id="model"><option value="sports_v4">Modèle v4</option><option value="sports_v7">Modèle v7</option><option value="sports_v8">Modèle v8</option><option value="sports_v71">Modèle v7.1</option><option value="sports_v72">Modèle v7.2</option><option value="sports_v81">Modèle v8.1</option><option value="sports_v82">Modèle v8.2</option><option value="sports_v83">Modèle v8.3</option><option value="sports_v9">Modèle v9</option><option value="sports_v96">Modèle v9.6</option><option value="sports_v97">Modèle v9.7</option><option value="sports_v99">Modèle v9.9</option><option value="sports_v991">Modèle v9.9.1</option></select>
+  <select id="model"><option value="sports_v4">Modèle v4</option><option value="sports_v7">Modèle v7</option><option value="sports_v8">Modèle v8</option><option value="sports_v71">Modèle v7.1</option><option value="sports_v72">Modèle v7.2</option><option value="sports_v81">Modèle v8.1</option><option value="sports_v82">Modèle v8.2</option><option value="sports_v83">Modèle v8.3</option><option value="sports_v84">Modèle v8.4</option><option value="sports_v9">Modèle v9</option><option value="sports_v96">Modèle v9.6</option><option value="sports_v97">Modèle v9.7</option><option value="sports_v99">Modèle v9.9</option><option value="sports_v991">Modèle v9.9.1</option></select>
   <select id="comp"><option value="">Toutes les compétitions</option></select>
   <select id="type"><option value="main">Vainqueur, handicap, total</option><option value="">Tous les types de paris</option></select>
   <input type="search" id="q" placeholder="Rechercher une équipe…">
@@ -153,7 +153,7 @@ render();
 
 
 async def build() -> None:
-    rows = await load_rows(("sports_v4", "sports_v7", "sports_v8", "sports_v81", "sports_v71", "sports_v82", "sports_v83", "sports_v72", "sports_v9", "sports_v96", "sports_v97",
+    rows = await load_rows(("sports_v4", "sports_v7", "sports_v8", "sports_v81", "sports_v71", "sports_v82", "sports_v83", "sports_v84", "sports_v72", "sports_v9", "sports_v96", "sports_v97",
                             "sports_v99", "sports_v991"))
     data = []
     for r in rows:

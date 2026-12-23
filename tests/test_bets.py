@@ -107,6 +107,11 @@ def test_v8_3_counts_like_v8_1():
     assert round(bets[0]["price"], 4) == 0.58
 
 
+def test_v8_4_is_a_resting_order():
+    conn = db(("sports_v84", 0.57, "closed", 1.0, None, 0.60, "nba-lal-bos-2026-11-28"))
+    assert [(b["version"], b["status"], b["full_10"]) for b in load_bets(conn)] == [("v8.4", "gagné", 1)]
+
+
 def test_v7_2_and_v9_9_1_are_resting_orders():
     conn = db(("sports_v72", 0.59, "closed", 1.0, None, 0.60, "nba-lal-bos-2026-11-28"),
               ("sports_v991", 0.59, "closed", 0.0, None, 0.60, "nba-lal-bos-2026-11-28"))
