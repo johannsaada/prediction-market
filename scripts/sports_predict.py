@@ -132,6 +132,7 @@ from pathlib import Path
 
 import httpx
 
+from app import books as bookmakers
 from app.connectors.polymarket.client import PolymarketClient
 from app.connectors.polymarket.clob import ClobClient
 from app.connectors.polymarket.parser import fee_rate, parse_list
@@ -572,7 +573,8 @@ async def main() -> None:
             n_keys = max(1, sum(k.startswith("the_odds_api") for k in pinnacle.env()))
             pinnacle.ODDS_RESERVE = math.ceil(15 * days_left / n_keys)
         end = iso(CUTOFF)
-        us_pins = pinnacle.us_games(http, leagues, now, end, pin_log)
+        odds_events: dict[str, list[dict]] = {}
+        us_pins = pinnacle.us_games(http, leagues, now, end, pin_log, odds_events)
         wanted = {f[0]["espn_id"]: f[0] for e in events if (f := found_games[e["id"]])
                   and e["slug"].split("-")[0] in espn.SOCCER}
         soccer_pins = pinnacle.soccer_games(http, list(wanted.values()), now, end,
@@ -678,6 +680,8 @@ async def main() -> None:
             if col not in columns:
                 conn.execute(f"ALTER TABLE predictions ADD COLUMN {col} {kind}")
         conn.executescript(MAKER_ORDERS)
+        # the Bookmakers project (app.books, not a version): the French odds that came with Pinnacle's
+        n_value = sum(bookmakers.record(conn, now, key, found) for key, found in odds_events.items())
         held = {(r[0], r[1]) for r in conn.execute(
             "SELECT strategy, market_id FROM paper_positions WHERE strategy IN (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (STRATEGY, V3_STRATEGY, V4_STRATEGY, V6_STRATEGY, V7_STRATEGY, V8_STRATEGY, V9_STRATEGY, V95_STRATEGY,
@@ -820,7 +824,7 @@ async def main() -> None:
           f" | new picks v2 {new_bets[STRATEGY]} v3 {new_bets[V3_STRATEGY]} v4 {new_bets[V4_STRATEGY]}"
           f" | v5 orders at our price {new_bets[V5_STRATEGY]} | v6 {new_bets[V6_STRATEGY]} | v7 {new_bets[V7_STRATEGY]}"
           f" | v8 {new_bets[V8_STRATEGY]} | v9 {new_bets[V9_STRATEGY]} | v9.5 {new_bets[V95_STRATEGY]} | v9.6 {new_bets[V96_STRATEGY]} | v9.7 {new_bets[V97_STRATEGY]} | v9.8 {new_bets[V98_STRATEGY]} | v9.9 {new_bets[V99_STRATEGY]} | v7.1 {new_bets[V71_STRATEGY]} | v8.2 {new_bets[V82_STRATEGY]} | v8.1 orders {new_bets[V81_STRATEGY]} | v8.3 orders {new_bets[V83_STRATEGY]} | v8.4 orders {new_bets[V84_STRATEGY]} | v7.2 orders {new_bets[V72_STRATEGY]} | v9.9.1 orders {new_bets[V991_STRATEGY]}{' (late run, until ' + CUTOFF + ')' if LATE else ''}"
-          f" | total v2 picks {total_bets}")
+          f" | total v2 picks {total_bets} | bookmakers: {n_value} value bets")
     gaps = [abs(r[2] - r[5]) for r in priced if r[5] is not None]
     print(f"  Pinnacle odds: {n_pin} events, {len(gaps)} markets"
           + (f", mean |v2 DraftKings - v2 Pinnacle| {sum(gaps) / len(gaps):.3f}, max {max(gaps):.2f}" if gaps else "")

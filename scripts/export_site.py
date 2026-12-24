@@ -15,7 +15,7 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-from web.server import STATIC, encode, read_bets
+from web.server import STATIC, encode, read_bets, read_books
 
 WEB = Path(__file__).parent.parent / "web"
 
@@ -38,6 +38,7 @@ def build(db: Path, out: Path, live: bool = True) -> dict:
                 error = f"{type(e).__name__}: {e}"[:300]
         conn.row_factory = None
         names, rows = read_bets(conn)
+        book_bets = read_books(conn)
         data_at = conn.execute("SELECT value FROM meta WHERE key = 'data_at'").fetchone()[0]
     finally:
         conn.close()
@@ -49,6 +50,8 @@ def build(db: Path, out: Path, live: bool = True) -> dict:
     meta = {"data_at": data_at, "checked_at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "error": None,
             "live_at": found["at"], "live_error": error}
     (out / "data" / "meta.json").write_text(json.dumps(meta))
+    # the Bookmakers project (web/books.html)
+    (out / "data" / "books.json").write_text(json.dumps({"bets": book_bets}, separators=(",", ":")))
     return meta
 
 

@@ -26,6 +26,8 @@ from typing import Callable
 
 import httpx
 
+from app.books import BOOKMAKERS
+
 ODDS_API = "https://api.the-odds-api.com/v4"
 FOOTBALL_API = "https://v3.football.api-sports.io"
 PINNACLE_ID = 4  # api-football bookmaker id
@@ -54,8 +56,12 @@ def american(decimal: float) -> float:
 
 # ---------- the-odds-api: US sports ----------
 
-def us_games(client: httpx.Client, leagues: set[str], start: datetime, end: datetime, log: list[str]) -> dict[str, list[dict]]:
-    """{league: [game]} for the leagues played tonight."""
+def us_games(client: httpx.Client, leagues: set[str], start: datetime, end: datetime, log: list[str],
+             raw: dict[str, list[dict]] | None = None) -> dict[str, list[dict]]:
+    """{league: [game]} for the leagues played tonight; `raw` gets the events as the API sent them, by sport key.
+
+    The French bookmakers come in the same call (app.books, same credits: up to 10 bookmakers cost one region);
+    only Pinnacle's odds are read here."""
     keys = [v for k, v in env().items() if k.startswith("the_odds_api") and v]
     left = {k: None for k in keys}  # credits left, learnt from the response headers
     out = {}
@@ -66,7 +72,7 @@ def us_games(client: httpx.Client, leagues: set[str], start: datetime, end: date
             continue
         key = max(usable, key=lambda k: left[k] if left[k] is not None else 10**6)
         r = client.get(f"{ODDS_API}/sports/{ODDS_SPORTS[lg]}/odds", params={
-            "apiKey": key, "bookmakers": "pinnacle", "markets": "h2h,spreads,totals", "oddsFormat": "american",
+            "apiKey": key, "bookmakers": BOOKMAKERS, "markets": "h2h,spreads,totals", "oddsFormat": "american",
             "commenceTimeFrom": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "commenceTimeTo": end.strftime("%Y-%m-%dT%H:%M:%SZ")})
         if r.headers.get("x-requests-remaining"):
             left[key] = float(r.headers["x-requests-remaining"])
@@ -74,6 +80,8 @@ def us_games(client: httpx.Client, leagues: set[str], start: datetime, end: date
             log.append(f"the-odds-api {lg}: HTTP {r.status_code}")
             continue
         out[lg] = [g for g in map(_odds_api_game, r.json()) if g]
+        if raw is not None:
+            raw[ODDS_SPORTS[lg]] = r.json()
     log.append("the-odds-api credits left: " + ", ".join(f"key {i + 1} {int(v)}" for i, v in enumerate(left.values()) if v is not None))
     return out
 

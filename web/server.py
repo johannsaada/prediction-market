@@ -32,6 +32,7 @@ REFRESH = 15 * 60
 LIVE = 5 * 60  # results of the open bets and scores (web/live.py)
 HIDDEN = {"market_id", "outcome", "contracts", "rule"}  # used by the live layer, not by the page
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/books.html": ("books.html", "text/html"), "/books.js": ("books.js", "text/javascript"),
           "/style.css": ("style.css", "text/css"),
           "/fonts/inter-latin.woff2": ("fonts/inter-latin.woff2", "font/woff2"),
           "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
@@ -154,6 +155,26 @@ def read_bets(conn: sqlite3.Connection) -> tuple[list[str], list[list]]:
     return [d[0] for d in cur.description], [list(r) for r in cur.fetchall()]
 
 
+def read_books(conn: sqlite3.Connection) -> list[dict]:
+    """The bets of the Bookmakers project (app.books), for web/books.html. Shared with scripts/export_site.py."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'book_bets'").fetchone():
+        return []
+    cur = conn.execute("SELECT * FROM book_bets ORDER BY id")
+    names = [d[0] for d in cur.description]
+    return [dict(zip(names, r)) for r in cur.fetchall()]
+
+
+def books_body() -> bytes:
+    if not DATA.exists():
+        return json.dumps({"bets": []}).encode()
+    with lock:
+        conn = connect()
+        try:
+            return json.dumps({"bets": read_books(conn)}, separators=(",", ":")).encode()
+        finally:
+            conn.close()
+
+
 def bets_body() -> bytes:
     """All bets in columns, gzipped; computed again only when data/bets.db or the live layer changes."""
     if not DATA.exists():
@@ -187,6 +208,8 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/api/refresh":  # only asks the refresh thread to look now; changes nothing itself
             wanted.set()
             self.send(202, b"{}", "application/json")
+        elif path == "/api/books":
+            self.send(200, books_body(), "application/json")
         elif path == "/api/bets":
             self.send(200, bets_body(), "application/json", zipped=True)
         elif path in STATIC:

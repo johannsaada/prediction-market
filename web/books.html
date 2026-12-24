@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#020617">
+<title>Paris · bookmakers</title>
+<link rel="preload" href="/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Paris">
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <a class="brand" href="/" aria-label="Paris, accueil">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <path d="M3 17l5-6 4 3 7-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle cx="19" cy="5" r="2" fill="var(--pos)"/>
+      </svg>
+      <span>Paris</span>
+    </a>
+    <nav class="nav" aria-label="Écrans">
+      <a href="/books.html" aria-current="page">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M5 15l4-4 3 2 7-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span>Bookmakers</span>
+      </a>
+      <a href="/">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M6.3 6.3a8 8 0 0 0 0 11.4M17.7 6.3a8 8 0 0 1 0 11.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        <span>Polymarket</span>
+      </a>
+    </nav>
+    <div class="status" id="status">
+      <span class="dot" aria-hidden="true"></span>
+      <span id="fresh" role="status">Chargement…</span>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <nav class="project" aria-label="Projet"><a href="/">Polymarket</a><a href="/books.html" aria-current="page">Bookmakers</a></nav>
+      <h1>Bookmakers</h1>
+      <p class="finding" id="finding">Chargement…</p>
+      <p class="fresh-top" id="fresh-top"></p>
+    </header>
+    <p class="note">Les paris fictifs de 10 € où un bookmaker français (Betclic, Winamax, Unibet, PMU, NetBet) paie au moins 2 % de plus
+      que la vraie chance donnée par Pinnacle, au meilleur prix de ces cinq sites à ce moment-là. Depuis le 24 décembre.</p>
+    <section class="kpis" id="kpis" aria-label="Totaux"></section>
+    <div class="books-grid">
+      <section class="card flush"><div class="table-wrap" id="by-book"></div></section>
+      <section class="card flush"><div class="table-wrap" id="by-sport"></div></section>
+    </div>
+    <section class="card flush books-list"><div class="table-wrap" id="list"></div></section>
+  </main>
+</div>
+<script src="/books.js"></script>
+</body>
+</html>

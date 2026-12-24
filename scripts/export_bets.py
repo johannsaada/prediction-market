@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from app.analysis.bets import load_bets
+from app.books import SCHEMA as BOOK_SCHEMA
 from app.database.sqlite import DB_PATH
 
 OUTPUT = Path("data/bets.db")
@@ -24,6 +25,9 @@ def export(src: Path = DB_PATH, dst: Path = OUTPUT) -> int:
     conn = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
     conn.row_factory = sqlite3.Row
     bets = load_bets(conn)
+    # the Bookmakers project (app.books): its own table, its own page
+    has = conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'book_bets'").fetchone()
+    book_rows = conn.execute("SELECT * FROM book_bets ORDER BY id").fetchall() if has else []
     conn.close()
 
     tmp = dst.with_name(dst.name + ".tmp")
@@ -31,6 +35,11 @@ def export(src: Path = DB_PATH, dst: Path = OUTPUT) -> int:
     out = sqlite3.connect(tmp)
     out.execute(f"CREATE TABLE bets ({COLUMNS})")
     out.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)")
+    out.executescript(BOOK_SCHEMA)
+    if book_rows:
+        names = book_rows[0].keys()
+        out.executemany(f"INSERT INTO book_bets ({','.join(names)}) VALUES ({','.join('?' * len(names))})",
+                        [tuple(r) for r in book_rows])
     if bets:
         keys = list(bets[0])
         out.executemany(f"INSERT INTO bets ({','.join(keys)}) VALUES ({','.join('?' * len(keys))})",
