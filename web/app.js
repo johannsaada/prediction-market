@@ -701,6 +701,8 @@ function drawCurve(el, nights, series) {
   for (const s of series) {
     const pts = s.values.map((v, k) => (v == null ? null : `${x(k).toFixed(1)},${y(v).toFixed(1)}`)).filter(Boolean);
     svg += `<polyline class="line" points="${pts.join(" ")}" stroke="${vcol(s.name)}"${s.name === "v4" ? ' stroke-dasharray="6 5"' : ""}/>`;
+    // a line of one point draws nothing (« Mêmes nuits seulement » with a version of one night, v8.4 on 24 Dec): a dot
+    if (pts.length === 1) { const [cx, cy] = pts[0].split(","); svg += `<circle cx="${cx}" cy="${cy}" r="4" fill="${vcol(s.name)}"/>`; }
     const last = s.values.at(-1);
     if (last != null) ends.push({ y: y(last), name: s.name, value: last });
   }
