@@ -33,6 +33,9 @@ FOOTBALL_API = "https://v3.football.api-sports.io"
 PINNACLE_ID = 4  # api-football bookmaker id
 ODDS_SPORTS = {"nba": "basketball_nba", "cbb": "basketball_ncaab", "cwbb": "basketball_wncaab",
                "cfb": "americanfootball_ncaaf", "nfl": "americanfootball_nfl", "nhl": "icehockey_nhl"}
+# Added on 27 Dec for v8.3.1 only: basketball leagues ESPN lacks, the games and the odds come from the-odds-api alone
+ODDS_ONLY = {"euroleague": "basketball_euroleague", "bknbl": "basketball_nbl"}
+ODDS_SPORTS.update(ODDS_ONLY)
 MIN_CREDITS = 10          # keep a few the-odds-api credits for manual checks
 ODDS_RESERVE = 0          # credits per key kept for later runs (the evening runs of v4 / v6)
 MAX_FOOTBALL_CALLS = 70   # out of 100 a day (resets at 00:00 UTC), leaves room for a test run

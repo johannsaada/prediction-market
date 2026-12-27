@@ -81,7 +81,8 @@ def collect() -> None:
 
 
 def espn_league(sport: str) -> str | None:
-    return US.get(sport) or SOCCER.get(sport)
+    lg = US.get(sport) or SOCCER.get(sport)
+    return lg if lg in espn.LEAGUES else None  # the Euroleague and the NBL have no ESPN: the-odds-api scores
 
 
 def settle(paid: bool = False) -> None:

@@ -102,7 +102,8 @@ BANDS = ((0.10, "0-10 c"), (0.20, "10-20 c"), (0.30, "20-30 c"), (0.40, "30-40 c
          (0.70, "60-70 c"), (0.80, "70-80 c"), (0.90, "80-90 c"), (0.95, "90-95 c"), (2.0, "95-100 c"))
 # the bands the v10 nuggets were chosen with on 11 Dec, kept for them
 V10_BANDS = ((0.10, "0-10 c"), (0.30, "10-30 c"), (0.50, "30-50 c"), (0.70, "50-70 c"), (2.0, "70 c et plus"))
-SPORTS = {"nba": "Basket", "cbb": "Basket", "cwbb": "Basket", "nfl": "Football US", "cfb": "Football US",
+SPORTS = {"nba": "Basket", "cbb": "Basket", "cwbb": "Basket", "euroleague": "Basket", "bknbl": "Basket",
+          "nfl": "Football US", "cfb": "Football US",
           "nhl": "Hockey"}
 FULL_10_ONLY = set(VERSIONS)
 MAKER = {"sports_v5", "sports_v81", "sports_v83", "sports_v84", "sports_v831", "sports_v72", "sports_v991"}  # bought with a resting order: the position holds what was filled

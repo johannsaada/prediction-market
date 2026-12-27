@@ -25,6 +25,9 @@ SPORT = {
     "nhl": {"margin_sd": 2.4, "total_sd": None, "hfa": 0.15, "shrink": 15},
     "cfb": {"margin_sd": 15.5, "total_sd": 16.0, "hfa": 2.5, "shrink": 6},
     "cwbb": {"margin_sd": 11.0, "total_sd": 15.0, "hfa": 3.0, "shrink": 8},
+    # v8.3.1 (Pinnacle's odds only, no standings): 40-minute FIBA games, close to college basketball
+    "euroleague": {"margin_sd": 11.5, "total_sd": 16.0, "hfa": 2.5, "shrink": 8},
+    "bknbl": {"margin_sd": 11.5, "total_sd": 17.0, "hfa": 2.5, "shrink": 8},
 }
 
 

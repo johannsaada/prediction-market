@@ -90,8 +90,9 @@ the ones the market moved against: v8.3 measures whether the extra cent beats th
 v8.4 (strategy "sports_v84", late runs, from the night of 23 Dec) = the same with the order V84_UNDER (3 c) under
 the ask. Asked on 23 Dec: on the nights 17-22 v8.3 made +9.7 % (247 bets), v8.1 +0.3 %, v8 -2.6 % on the same picks.
 v8.3.1 (strategy "sports_v831", late runs, from the night of 27 Dec) = v8.3 (the v8 pick, the order 2 c under the
-ask) on the leagues espn.EXTRA only: soccer leagues Polymarket lists that no version read, and that no other
-version bets on. Asked on 27 Dec: v8.3 fills about 30 orders a night, more games is the way to more bets.
+ask) on the leagues EXTRA only: soccer leagues Polymarket lists that no version read (espn.EXTRA), the Euroleague
+and the Australian NBL (pinnacle.ODDS_ONLY: no ESPN, the game and its odds are Pinnacle's from the-odds-api), and
+that no other version bets on. Asked on 27 Dec: v8.3 fills about 30 orders a night, more games is the way to more bets.
 
 v7.2 / v9.9.1 (strategies "sports_v72" / "sports_v991", evening run, from 17 Dec) = the v7 / v9.9 pick, bought
 like v8.1 with a resting order V81_UNDER under the ask, kept until kick-off. Asked on 17 Dec, the two versions
@@ -544,7 +545,8 @@ def predict(m: dict, model, info: dict, sport: str, home: dict, away: dict) -> t
 
 # ---------- main ----------
 
-EVENING_LEAGUES = [lg for lg in espn.LEAGUES if lg not in espn.EXTRA]  # the extra leagues are v8.3.1's, a late version
+EXTRA = set(espn.EXTRA) | set(pinnacle.ODDS_ONLY)  # v8.3.1's leagues, no other version bets on them
+EVENING_LEAGUES = [lg for lg in espn.LEAGUES if lg not in EXTRA]  # v8.3.1 is a late version
 
 
 async def main() -> None:
@@ -565,19 +567,18 @@ async def main() -> None:
     async with PolymarketClient() as gamma:
         if LATE:
             found = await gamma.get_events_ending((now + timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M:%SZ"), CUTOFF)
-            event_ids = [str(e["id"]) for e in found if e.get("slug", "").split("-")[0] in espn.LEAGUES]
+            event_ids = [str(e["id"]) for e in found
+                         if e.get("slug", "").split("-")[0] in espn.LEAGUES or e.get("slug", "").split("-")[0] in EXTRA]
         events = [e for e in await gamma.get_events(event_ids)
                   if e.get("startTime") and e.get("teams") and iso(e["startTime"]) > now + timedelta(minutes=2)
                   and (not LATE or iso(e["startTime"]) <= iso(CUTOFF))]
 
-    leagues = {e["slug"].split("-")[0] for e in events} & set(espn.LEAGUES)
+    leagues = {e["slug"].split("-")[0] for e in events} & (set(espn.LEAGUES) | EXTRA)
     dates = sorted({(now + timedelta(days=d)).strftime("%Y%m%d") for d in (-1, 0, 1)})
     with httpx.Client(timeout=30) as http:
-        games = {lg: espn.scoreboard(http, lg, dates) for lg in leagues}
+        games = {lg: espn.scoreboard(http, lg, dates) for lg in leagues & set(espn.LEAGUES)}
         tables = {lg: espn.standings(http, lg) for lg in leagues & {"nba", "nhl", "nfl"}}
         ratings = elo.ratings(http) if leagues & espn.NATIONAL_TEAMS else {}
-        found_games = {e["id"]: match(e, games.get(e["slug"].split("-")[0], []), e["slug"].split("-")[0] in espn.EXTRA)
-                       for e in events}
         # Pinnacle, only for the games we are about to bet on.
         pin_log: list[str] = []
         if DRY:
@@ -594,6 +595,11 @@ async def main() -> None:
         end = iso(CUTOFF)
         odds_events: dict[str, list[dict]] = {}
         us_pins = pinnacle.us_games(http, leagues, now, end, pin_log, odds_events)
+        # no ESPN for these: Pinnacle's game stands for it (still to be played, it is in the call's time window)
+        for lg in leagues & set(pinnacle.ODDS_ONLY):
+            games[lg] = [{**g, "espn_id": f"{lg}-{i}", "status": "STATUS_SCHEDULED"} for i, g in enumerate(us_pins.get(lg, []))]
+        found_games = {e["id"]: match(e, games.get(e["slug"].split("-")[0], []), e["slug"].split("-")[0] in EXTRA)
+                       for e in events}
         wanted = {f[0]["espn_id"]: f[0] for e in events if (f := found_games[e["id"]])
                   and e["slug"].split("-")[0] in espn.SOCCER}
         soccer_pins = pinnacle.soccer_games(http, list(wanted.values()), now, end,
@@ -752,7 +758,7 @@ async def main() -> None:
             q4 = v3(pp0, m.get("sportsMarketType"), *top(toks[0])) if pp0 is not None else q0
             q6 = v6(pp0 if pp0 is not None else p0, m.get("sportsMarketType"), *top(toks[0])) if v6 else None
             alert = game_alert.get(str(e["id"])) or market_alert.get(str(m["id"]))
-            extra = e["slug"].split("-")[0] in espn.EXTRA  # v8.3.1 only
+            extra = e["slug"].split("-")[0] in EXTRA  # v8.3.1 only
             kept = e["slug"].split("-")[0] not in CUT_LEAGUES and m.get("sportsMarketType") not in CUT_TYPES  # v7.1 / v8.2
             pick, pick_v3, pick_v4 = (0 if p0 >= 0.5 else 1), (0 if q0 >= 0.5 else 1), (0 if q4 >= 0.5 else 1)
             for idx, tok in enumerate(toks):

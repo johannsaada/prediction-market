@@ -61,3 +61,8 @@ def test_results():
     assert books.outcome_of({**base, "market": "spreads", "outcome": "Lakers", "point": -3.0}, 103, 100) == "remboursé"
     assert books.outcome_of({**base, "market": "totals", "outcome": "Under", "point": 220.5}, 110, 111) == "perdu"
     assert round(books.pnl_of(base, "gagné"), 2) == 11.0 and books.pnl_of(base, "perdu") == -10.0
+
+
+def test_no_espn_scores_for_the_euroleague():
+    from scripts.books import espn_league
+    assert espn_league("basketball_euroleague") is None and espn_league("basketball_nba") == "nba"

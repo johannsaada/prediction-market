@@ -58,6 +58,7 @@ LEAGUES = {
     "el2": "Angleterre D4", "efl": "Coupe de la Ligue anglaise", "gre1": "Grèce D1", "enl": "Angleterre D5",
     "tur2": "Turquie D2", "nor": "Norvège D1", "fpd": "Costa Rica D1", "itc": "Coupe d'Italie",
     "ptc": "Coupe du Portugal", "rou1": "Roumanie D1", "ned2": "Pays-Bas D2",
+    "euroleague": "Euroligue", "bknbl": "Australie NBL",
 }
 GOAL_LEAGUES = {"nhl", "unl", "conl", "afcq", "fif", "uwcl", "bra2", "col1", "uru1", "mex2", "ven1", "gtm"}
 

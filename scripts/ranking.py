@@ -53,7 +53,7 @@ GROUPS = {"moneyline": "Vainqueur", "spreads": "Handicap", "totals": "Total",
 def sport(league: str) -> str:
     if league in espn.SOCCER:
         return "Football"
-    return {"nba": "Basket", "cbb": "Basket", "cwbb": "Basket", "nfl": "Football US",
+    return {"nba": "Basket", "cbb": "Basket", "cwbb": "Basket", "euroleague": "Basket", "bknbl": "Basket", "nfl": "Football US",
             "cfb": "Football US", "nhl": "Hockey"}.get(league, league)
 
 
