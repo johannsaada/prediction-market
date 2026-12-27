@@ -59,6 +59,9 @@ LEAGUES = {
     "tur2": "Turquie D2", "nor": "Norvège D1", "fpd": "Costa Rica D1", "itc": "Coupe d'Italie",
     "ptc": "Coupe du Portugal", "rou1": "Roumanie D1", "ned2": "Pays-Bas D2",
     "euroleague": "Euroligue", "bknbl": "Australie NBL",
+    # v8.3.2 (scripts.sports_predict.FAVORITE_SERIES)
+    "atp": "Tennis ATP", "wta": "Tennis WTA", "itf": "Tennis ITF", "cs2": "CS2", "dota2": "Dota 2",
+    "val": "Valorant", "lol": "League of Legends",
 }
 GOAL_LEAGUES = {"nhl", "unl", "conl", "afcq", "fif", "uwcl", "bra2", "col1", "uru1", "mex2", "ven1", "gtm"}
 
@@ -146,7 +149,7 @@ async def load_rows(strategies: tuple[str, ...] = ("sports_all",)) -> list[dict]
                    p.start_time, p.event_slug, p.market_type, p.label, p.line,
                    CASE pp.strategy WHEN 'sports_v3' THEN p.p_v3 WHEN 'sports_v4' THEN p.p_v4 WHEN 'sports_v5' THEN p.p_v4 WHEN 'sports_v6' THEN p.p_v6 WHEN 'sports_v7' THEN p.p_v6 WHEN 'sports_v8' THEN p.p_v6 WHEN 'sports_v81' THEN p.p_v6 WHEN 'sports_v71' THEN p.p_v6 WHEN 'sports_v82' THEN p.p_v6 WHEN 'sports_v83' THEN p.p_v6 WHEN 'sports_v84' THEN p.p_v6 WHEN 'sports_v831' THEN p.p_v6 WHEN 'sports_v72' THEN p.p_v6 ELSE p.p_model END AS p_model,
                    p.p_book, p.p_own, p.best_ask, p.ask_size,
-                   CASE WHEN pp.strategy IN ('sports_v5', 'sports_v81', 'sports_v83', 'sports_v84', 'sports_v831', 'sports_v72', 'sports_v991') THEN pp.cost / pp.contracts ELSE p.cost END AS unit_cost
+                   CASE WHEN pp.strategy IN ('sports_v5', 'sports_v81', 'sports_v83', 'sports_v84', 'sports_v831', 'sports_v832', 'sports_v72', 'sports_v991') THEN pp.cost / pp.contracts ELSE p.cost END AS unit_cost
             FROM paper_positions pp
             JOIN predictions p ON p.token_id = pp.token_id AND p.taken_at = pp.opened_at
             WHERE pp.strategy IN ({','.join('?' * len(strategies))})
