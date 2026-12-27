@@ -89,6 +89,9 @@ zero (-0.4 %) and its edge is the price, not the pick. Fewer orders fill, and th
 the ones the market moved against: v8.3 measures whether the extra cent beats that.
 v8.4 (strategy "sports_v84", late runs, from the night of 23 Dec) = the same with the order V84_UNDER (3 c) under
 the ask. Asked on 23 Dec: on the nights 17-22 v8.3 made +9.7 % (247 bets), v8.1 +0.3 %, v8 -2.6 % on the same picks.
+v8.3.1 (strategy "sports_v831", late runs, from the night of 27 Dec) = v8.3 (the v8 pick, the order 2 c under the
+ask) on the leagues espn.EXTRA only: soccer leagues Polymarket lists that no version read, and that no other
+version bets on. Asked on 27 Dec: v8.3 fills about 30 orders a night, more games is the way to more bets.
 
 v7.2 / v9.9.1 (strategies "sports_v72" / "sports_v991", evening run, from 17 Dec) = the v7 / v9.9 pick, bought
 like v8.1 with a resting order V81_UNDER under the ask, kept until kick-off. Asked on 17 Dec, the two versions
@@ -172,6 +175,8 @@ V81_STRATEGY = "sports_v81"
 V81_UNDER = 0.01  # the v8.1 order: one tick under the ask
 V83_STRATEGY = "sports_v83"
 V83_UNDER = 0.02  # the v8.3 order: two ticks under the ask
+V831_STRATEGY = "sports_v831"
+LOOSE_START = timedelta(minutes=15)  # v8.3.1: the same kick-off, for a game found on one team's name
 V84_STRATEGY = "sports_v84"
 V84_UNDER = 0.03  # the v8.4 order: three ticks under the ask
 V72_STRATEGY, V991_STRATEGY = "sports_v72", "sports_v991"  # v7 / v9.9 bought with the v8.1 order
@@ -286,8 +291,11 @@ def is_team(label: str, team: dict) -> bool:
                for n in names(team))
 
 
-def match(event: dict, games: list[dict]) -> tuple[dict, bool] | None:
-    """ESPN game for a Polymarket event, and whether Polymarket teams[0] is ESPN home."""
+def match(event: dict, games: list[dict], loose: bool = False) -> tuple[dict, bool] | None:
+    """ESPN game for a Polymarket event, and whether Polymarket teams[0] is ESPN home.
+
+    loose (the v8.3.1 leagues): one team is enough when the kick-off is the same to LOOSE_START, since the names
+    of these leagues often differ ("St. Truidense VV" on Polymarket, "Sint-Truidense" on ESPN)."""
     teams = event.get("teams") or []
     if len(teams) != 2:
         return None
@@ -300,6 +308,13 @@ def match(event: dict, games: list[dict]) -> tuple[dict, bool] | None:
             if (is_team(home["name"], g["home"]) or names(home) & names(g["home"])) and \
                (is_team(away["name"], g["away"]) or names(away) & names(g["away"])):
                 return g, t0_home
+    if loose:
+        near = [g for g in games if abs((iso(g["start"]) - start).total_seconds()) <= LOOSE_START.total_seconds()]
+        hits = [(g, t0_home) for g in near for t0_home in (True, False)
+                if same_team(teams[0], g["home"] if t0_home else g["away"])
+                and not same_team(teams[1], g["home"] if t0_home else g["away"])]
+        if len(hits) == 1:
+            return hits[0]
     return None
 
 
@@ -529,6 +544,9 @@ def predict(m: dict, model, info: dict, sport: str, home: dict, away: dict) -> t
 
 # ---------- main ----------
 
+EVENING_LEAGUES = [lg for lg in espn.LEAGUES if lg not in espn.EXTRA]  # the extra leagues are v8.3.1's, a late version
+
+
 async def main() -> None:
     now = datetime.now(timezone.utc)
     with connect() as conn:
@@ -540,8 +558,8 @@ async def main() -> None:
         else:
             event_ids = [r[0] for r in conn.execute(
                 "SELECT DISTINCT event_id FROM markets WHERE end_date BETWEEN ? AND ? AND ("
-                + " OR ".join("event_slug LIKE ?" for _ in espn.LEAGUES) + ")",
-                (now.isoformat(), CUTOFF, *[f"{lg}-%" for lg in espn.LEAGUES]),
+                + " OR ".join("event_slug LIKE ?" for _ in EVENING_LEAGUES) + ")",
+                (now.isoformat(), CUTOFF, *[f"{lg}-%" for lg in EVENING_LEAGUES]),
             )]
 
     async with PolymarketClient() as gamma:
@@ -558,7 +576,8 @@ async def main() -> None:
         games = {lg: espn.scoreboard(http, lg, dates) for lg in leagues}
         tables = {lg: espn.standings(http, lg) for lg in leagues & {"nba", "nhl", "nfl"}}
         ratings = elo.ratings(http) if leagues & espn.NATIONAL_TEAMS else {}
-        found_games = {e["id"]: match(e, games.get(e["slug"].split("-")[0], [])) for e in events}
+        found_games = {e["id"]: match(e, games.get(e["slug"].split("-")[0], []), e["slug"].split("-")[0] in espn.EXTRA)
+                       for e in events}
         # Pinnacle, only for the games we are about to bet on.
         pin_log: list[str] = []
         if DRY:
@@ -631,7 +650,7 @@ async def main() -> None:
     v6 = load_v6()
     rows, new_bets = [], {STRATEGY: 0, V3_STRATEGY: 0, V4_STRATEGY: 0, V5_STRATEGY: 0, V6_STRATEGY: 0, V7_STRATEGY: 0,
                     V8_STRATEGY: 0, V9_STRATEGY: 0, V95_STRATEGY: 0, V96_STRATEGY: 0, V97_STRATEGY: 0, V98_STRATEGY: 0,
-                    V99_STRATEGY: 0, V81_STRATEGY: 0, V83_STRATEGY: 0, V84_STRATEGY: 0, V72_STRATEGY: 0, V991_STRATEGY: 0, V71_STRATEGY: 0, V82_STRATEGY: 0}
+                    V99_STRATEGY: 0, V81_STRATEGY: 0, V83_STRATEGY: 0, V84_STRATEGY: 0, V72_STRATEGY: 0, V991_STRATEGY: 0, V831_STRATEGY: 0, V71_STRATEGY: 0, V82_STRATEGY: 0}
 
     def top(tok: str) -> tuple[float | None, float | None]:
         book = books.get(tok) or {}
@@ -733,6 +752,7 @@ async def main() -> None:
             q4 = v3(pp0, m.get("sportsMarketType"), *top(toks[0])) if pp0 is not None else q0
             q6 = v6(pp0 if pp0 is not None else p0, m.get("sportsMarketType"), *top(toks[0])) if v6 else None
             alert = game_alert.get(str(e["id"])) or market_alert.get(str(m["id"]))
+            extra = e["slug"].split("-")[0] in espn.EXTRA  # v8.3.1 only
             kept = e["slug"].split("-")[0] not in CUT_LEAGUES and m.get("sportsMarketType") not in CUT_TYPES  # v7.1 / v8.2
             pick, pick_v3, pick_v4 = (0 if p0 >= 0.5 else 1), (0 if q0 >= 0.5 else 1), (0 if q4 >= 0.5 else 1)
             for idx, tok in enumerate(toks):
@@ -745,7 +765,12 @@ async def main() -> None:
                 bid_size, ask_size = sizes(tok)
                 cheap = ask is not None and bid is not None and ask - bid <= V7_MAX_SPREAD + 1e-9
                 if LATE:
-                    if q6 is not None and idx == (0 if q6 >= 0.5 else 1) and not blocked and cheap:
+                    pick_v8 = q6 is not None and idx == (0 if q6 >= 0.5 else 1) and not blocked and cheap
+                    if pick_v8 and extra:
+                        if len(toks) == 2:  # v8.3.1: the v8.3 order, on the leagues no other version bets on
+                            price = round(ask - V83_UNDER, 4)
+                            post(V831_STRATEGY, e, m, idx, tok, toks[1 - idx], label, price, waiting(tok, price))
+                    elif pick_v8:
                         place(V8_STRATEGY, e, m, idx, tok, label, cost)
                         if kept:
                             place(V82_STRATEGY, e, m, idx, tok, label, cost)
@@ -823,7 +848,7 @@ async def main() -> None:
           f" | matched {len(events) - len(unmatched)} | modelled markets {len(priced)}"
           f" | new picks v2 {new_bets[STRATEGY]} v3 {new_bets[V3_STRATEGY]} v4 {new_bets[V4_STRATEGY]}"
           f" | v5 orders at our price {new_bets[V5_STRATEGY]} | v6 {new_bets[V6_STRATEGY]} | v7 {new_bets[V7_STRATEGY]}"
-          f" | v8 {new_bets[V8_STRATEGY]} | v9 {new_bets[V9_STRATEGY]} | v9.5 {new_bets[V95_STRATEGY]} | v9.6 {new_bets[V96_STRATEGY]} | v9.7 {new_bets[V97_STRATEGY]} | v9.8 {new_bets[V98_STRATEGY]} | v9.9 {new_bets[V99_STRATEGY]} | v7.1 {new_bets[V71_STRATEGY]} | v8.2 {new_bets[V82_STRATEGY]} | v8.1 orders {new_bets[V81_STRATEGY]} | v8.3 orders {new_bets[V83_STRATEGY]} | v8.4 orders {new_bets[V84_STRATEGY]} | v7.2 orders {new_bets[V72_STRATEGY]} | v9.9.1 orders {new_bets[V991_STRATEGY]}{' (late run, until ' + CUTOFF + ')' if LATE else ''}"
+          f" | v8 {new_bets[V8_STRATEGY]} | v9 {new_bets[V9_STRATEGY]} | v9.5 {new_bets[V95_STRATEGY]} | v9.6 {new_bets[V96_STRATEGY]} | v9.7 {new_bets[V97_STRATEGY]} | v9.8 {new_bets[V98_STRATEGY]} | v9.9 {new_bets[V99_STRATEGY]} | v7.1 {new_bets[V71_STRATEGY]} | v8.2 {new_bets[V82_STRATEGY]} | v8.1 orders {new_bets[V81_STRATEGY]} | v8.3 orders {new_bets[V83_STRATEGY]} | v8.4 orders {new_bets[V84_STRATEGY]} | v7.2 orders {new_bets[V72_STRATEGY]} | v9.9.1 orders {new_bets[V991_STRATEGY]} | v8.3.1 orders {new_bets[V831_STRATEGY]}{' (late run, until ' + CUTOFF + ')' if LATE else ''}"
           f" | total v2 picks {total_bets} | bookmakers: {n_value} value bets")
     gaps = [abs(r[2] - r[5]) for r in priced if r[5] is not None]
     print(f"  Pinnacle odds: {n_pin} events, {len(gaps)} markets"

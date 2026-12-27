@@ -112,6 +112,11 @@ def test_v8_4_is_a_resting_order():
     assert [(b["version"], b["status"], b["full_10"]) for b in load_bets(conn)] == [("v8.4", "gagné", 1)]
 
 
+def test_v8_3_1_is_a_resting_order():
+    conn = db(("sports_v831", 0.58, "closed", 1.0, None, 0.60, "por-ben-spo-2026-12-28"))
+    assert [(b["version"], b["status"], b["full_10"]) for b in load_bets(conn)] == [("v8.3.1", "gagné", 1)]
+
+
 def test_v7_2_and_v9_9_1_are_resting_orders():
     conn = db(("sports_v72", 0.59, "closed", 1.0, None, 0.60, "nba-lal-bos-2026-11-28"),
               ("sports_v991", 0.59, "closed", 0.0, None, 0.60, "nba-lal-bos-2026-11-28"))

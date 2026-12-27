@@ -53,6 +53,30 @@ LEAGUES = {
 }
 SOCCER = {"unl", "afcq", "fif", "conl", "uwcl", "bra2", "col1", "uru1", "mex2", "ven1", "gtm",
           "epl", "elc", "el1", "lal", "es2", "sea", "itsb", "bun", "bl2", "fl1", "fr2", "ere", "tur", "scop", "bel", "ucl", "uel", "mex", "mls", "bra", "arg", "col", "chi1", "jap"}
+# Added on 27 Dec for v8.3.1 only (scripts.sports_predict, the other versions skip them): soccer leagues
+# Polymarket lists that no version read. Belgium is "bel" above but Polymarket writes "bel1".
+# No ESPN league for Egypt (egy1), UAE (uae1), Croatia (hr1), Portugal D2 (pt2) or Azerbaijan (aze1).
+EXTRA = {
+    "spl": "soccer/ksa.1", "por": "soccer/por.1", "sui": "soccer/sui.1", "isp": "soccer/ind.1",
+    "cdr": "soccer/esp.copa_del_rey", "cze1": "soccer/cze.1", "cde": "soccer/fra.coupe_de_france",
+    "bel1": "soccer/bel.1", "el2": "soccer/eng.4", "efl": "soccer/eng.league_cup", "gre1": "soccer/gre.1",
+    "enl": "soccer/eng.5", "tur2": "soccer/tur.2", "nor": "soccer/nor.1", "fpd": "soccer/crc.1",
+    "itc": "soccer/ita.coppa_italia", "ptc": "soccer/por.taca.portugal", "rou1": "soccer/rou.1", "ned2": "soccer/ned.2",
+}
+LEAGUES.update(EXTRA)
+SOCCER |= set(EXTRA)
+# Added on 27 Dec for v8.3.1 only (scripts.sports_predict, the other versions skip them): soccer leagues
+# Polymarket lists that no version read. Belgium is "bel" above but Polymarket writes "bel1".
+# No ESPN league for Egypt (egy1), UAE (uae1), Croatia (hr1), Portugal D2 (pt2) or Azerbaijan (aze1).
+EXTRA = {
+    "spl": "soccer/ksa.1", "por": "soccer/por.1", "sui": "soccer/sui.1", "isp": "soccer/ind.1",
+    "cdr": "soccer/esp.copa_del_rey", "cze1": "soccer/cze.1", "cde": "soccer/fra.coupe_de_france",
+    "bel1": "soccer/bel.1", "el2": "soccer/eng.4", "efl": "soccer/eng.league_cup", "gre1": "soccer/gre.1",
+    "enl": "soccer/eng.5", "tur2": "soccer/tur.2", "nor": "soccer/nor.1", "fpd": "soccer/crc.1",
+    "itc": "soccer/ita.coppa_italia", "ptc": "soccer/por.taca.portugal", "rou1": "soccer/rou.1", "ned2": "soccer/ned.2",
+}
+LEAGUES.update(EXTRA)
+SOCCER |= set(EXTRA)
 NATIONAL_TEAMS = {"unl", "afcq", "fif", "conl"}  # World Football Elo only rates countries
 
 

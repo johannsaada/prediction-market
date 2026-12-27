@@ -52,6 +52,12 @@ LEAGUES = {
     "col": "Colombie D1",
     "chi1": "Chili D1",
     "jap": "Japon D1",
+    # v8.3.1 (app.sports.espn.EXTRA)
+    "spl": "Arabie saoudite D1", "por": "Portugal D1", "sui": "Suisse D1", "isp": "Inde D1",
+    "cdr": "Coupe du Roi", "cze1": "Tchéquie D1", "cde": "Coupe de France", "bel1": "Belgique D1",
+    "el2": "Angleterre D4", "efl": "Coupe de la Ligue anglaise", "gre1": "Grèce D1", "enl": "Angleterre D5",
+    "tur2": "Turquie D2", "nor": "Norvège D1", "fpd": "Costa Rica D1", "itc": "Coupe d'Italie",
+    "ptc": "Coupe du Portugal", "rou1": "Roumanie D1", "ned2": "Pays-Bas D2",
 }
 GOAL_LEAGUES = {"nhl", "unl", "conl", "afcq", "fif", "uwcl", "bra2", "col1", "uru1", "mex2", "ven1", "gtm"}
 
@@ -130,16 +136,16 @@ def describe(r: dict) -> tuple[str, str]:
 async def load_rows(strategies: tuple[str, ...] = ("sports_all",)) -> list[dict]:
     """Every pick of these strategies with its prediction, match title and French wording.
 
-    p_model is the probability of the model that made the pick (v3 for sports_v3, v4 for sports_v4 and sports_v5, v6 for sports_v6, sports_v7, sports_v71, sports_v8, sports_v72, sports_v81, sports_v82, sports_v83 and sports_v84, v2 for sports_all, sports_v9 to sports_v98 and sports_v991).
+    p_model is the probability of the model that made the pick (v3 for sports_v3, v4 for sports_v4 and sports_v5, v6 for sports_v6, sports_v7, sports_v71, sports_v8, sports_v72, sports_v81, sports_v82, sports_v83, sports_v84 and sports_v831, v2 for sports_all, sports_v9 to sports_v98 and sports_v991).
     """
     with connect() as conn:
         rows = [dict(r) for r in conn.execute(
             f"""
             SELECT pp.strategy, pp.opened_at, pp.event_id, pp.question, pp.cost, pp.contracts, pp.status, pp.pnl, pp.payout,
                    p.start_time, p.event_slug, p.market_type, p.label, p.line,
-                   CASE pp.strategy WHEN 'sports_v3' THEN p.p_v3 WHEN 'sports_v4' THEN p.p_v4 WHEN 'sports_v5' THEN p.p_v4 WHEN 'sports_v6' THEN p.p_v6 WHEN 'sports_v7' THEN p.p_v6 WHEN 'sports_v8' THEN p.p_v6 WHEN 'sports_v81' THEN p.p_v6 WHEN 'sports_v71' THEN p.p_v6 WHEN 'sports_v82' THEN p.p_v6 WHEN 'sports_v83' THEN p.p_v6 WHEN 'sports_v84' THEN p.p_v6 WHEN 'sports_v72' THEN p.p_v6 ELSE p.p_model END AS p_model,
+                   CASE pp.strategy WHEN 'sports_v3' THEN p.p_v3 WHEN 'sports_v4' THEN p.p_v4 WHEN 'sports_v5' THEN p.p_v4 WHEN 'sports_v6' THEN p.p_v6 WHEN 'sports_v7' THEN p.p_v6 WHEN 'sports_v8' THEN p.p_v6 WHEN 'sports_v81' THEN p.p_v6 WHEN 'sports_v71' THEN p.p_v6 WHEN 'sports_v82' THEN p.p_v6 WHEN 'sports_v83' THEN p.p_v6 WHEN 'sports_v84' THEN p.p_v6 WHEN 'sports_v831' THEN p.p_v6 WHEN 'sports_v72' THEN p.p_v6 ELSE p.p_model END AS p_model,
                    p.p_book, p.p_own, p.best_ask, p.ask_size,
-                   CASE WHEN pp.strategy IN ('sports_v5', 'sports_v81', 'sports_v83', 'sports_v84', 'sports_v72', 'sports_v991') THEN pp.cost / pp.contracts ELSE p.cost END AS unit_cost
+                   CASE WHEN pp.strategy IN ('sports_v5', 'sports_v81', 'sports_v83', 'sports_v84', 'sports_v831', 'sports_v72', 'sports_v991') THEN pp.cost / pp.contracts ELSE p.cost END AS unit_cost
             FROM paper_positions pp
             JOIN predictions p ON p.token_id = pp.token_id AND p.taken_at = pp.opened_at
             WHERE pp.strategy IN ({','.join('?' * len(strategies))})
