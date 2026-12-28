@@ -1,6 +1,7 @@
 import json
 
-from scripts.lag_recorder import kalshi_match, same_team, sides
+from app.connectors.kalshi import kalshi_match, same_team
+from scripts.lag_recorder import sides
 
 TEAMS = [{"name": "Sevilla FC", "abbreviation": "sev"}, {"name": "Málaga CF", "abbreviation": "mal"}]
 

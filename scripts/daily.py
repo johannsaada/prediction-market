@@ -23,12 +23,12 @@ from pathlib import Path
 
 REPORTS = Path("data/reports")
 STEPS = {
-    "morning": [("maker_fill", None), ("sports_report", "sport"), ("outsider_report", "outsiders"), ("ranking", None), ("bilan_sports", None), ("clv", None),
+    "morning": [("maker_fill", None), ("kalshi_fill", None), ("sports_report", "sport"), ("outsider_report", "outsiders"), ("ranking", None), ("bilan_sports", None), ("clv", None),
                 ("report_html", None), ("export_predictions", None), ("game_details", None), ("books settle --all", None)],
     "evening": [("collect_markets", None), ("snapshot_tonight", None), ("sports_predict", None),
                 ("sports_predict --late", None), ("settle", None), ("report_html", None), ("export_predictions", None),
                 ("game_details", None), ("books collect", None), ("books settle", None)],
-    "late": [("sports_predict --late", None), ("maker_fill", None), ("settle", None), ("game_details", None),
+    "late": [("sports_predict --late", None), ("maker_fill", None), ("kalshi_fill", None), ("settle", None), ("game_details", None),
              ("books settle", None)],
     # a new version started after tonight's evening run (here v7.1: a copy of the v7 bets it keeps)
     "extra": [("start_v71", None), ("settle", None), ("report_html", None)],

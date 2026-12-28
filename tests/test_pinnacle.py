@@ -77,3 +77,27 @@ def test_football_moves_to_the_next_key(monkeypatch):
     api = pinnacle.Football(client, [])
     assert [api.get("odds") for _ in range(3)] == [[1], [1], [1]]
     assert api.key == "b"
+
+
+def test_odds_api_spent_key_moves_to_the_next(monkeypatch):
+    from datetime import datetime, timezone
+    from app.sports import pinnacle
+
+    class R:
+        def __init__(self, code, left):
+            self.status_code, self.headers = code, {"x-requests-remaining": str(left)}
+
+        def json(self):
+            return []
+
+    calls = []
+
+    class C:
+        def get(self, url, params):
+            calls.append(params["apiKey"])
+            return R(401, 2) if params["apiKey"] == "spent" else R(200, 300)
+
+    monkeypatch.setattr(pinnacle, "env", lambda: {"the_odds_api": "spent", "the_odds_api_2": "good"})
+    now = datetime(2026, 12, 28, tzinfo=timezone.utc)
+    out = pinnacle.us_games(C(), {"nba", "nhl"}, now, now, [])
+    assert set(out) == {"nba", "nhl"} and calls.count("spent") == 1

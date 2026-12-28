@@ -102,6 +102,11 @@ v11 / v11.1 (strategies "sports_v11" / "sports_v111", late runs, from 28 Dec) = 
 e-sport market (ESPORT: match, maps, totals), in the 75 minutes before the start, whatever the book: v11 at the ask
 (counted when the $10 were on sale), v11.1 with the v8.1 order (1 c under the ask). Asked on 28 Dec: on the first
 night no v8.3.2 order (2 c under) filled, the few sellers before an e-sport start stay at the ask.
+v8.3K (strategy "sports_v83k", late runs, from 28 Dec) = the v8.3 pick on a game winner market, bought on Kalshi
+instead of Polymarket: the same outcome (app.connectors.kalshi), an order 2 c under the Kalshi ask, behind the
+orders already resting at that price (table kalshi_orders). scripts.kalshi_fill fills it from the real Kalshi trades
+up to the start, with Kalshi's maker fee (KALSHI_MAKER_FEE, taken always); the bet settles on the Polymarket outcome
+of the same game. Asked on 28 Dec: Kalshi has its own sellers, a second chance for the order to fill.
 
 v7.2 / v9.9.1 (strategies "sports_v72" / "sports_v991", evening run, from 17 Dec) = the v7 / v9.9 pick, bought
 like v8.1 with a resting order V81_UNDER under the ask, kept until kick-off. Asked on 17 Dec, the two versions
@@ -146,6 +151,7 @@ from pathlib import Path
 import httpx
 
 from app import books as bookmakers
+from app.connectors import kalshi
 from app.connectors.polymarket.client import PolymarketClient
 from app.connectors.polymarket.clob import ClobClient
 from app.connectors.polymarket.parser import fee_rate, parse_list
@@ -193,6 +199,8 @@ FAVORITE_SERIES = {"atp": 10365, "wta": 10366, "itf": 11634, "cs2": 10310, "dota
                    "mlbb": 10426, "codmw": 10427, "r6siege": 10432, "ow": 10430}
 ESPORT = {"cs2", "dota2", "val", "lol", "mlbb", "codmw", "r6siege", "ow"}  # v11 / v11.1
 V11_STRATEGY, V111_STRATEGY = "sports_v11", "sports_v111"
+V83K_STRATEGY = "sports_v83k"
+KALSHI_MAKER_FEE = 0.0175  # x price x (1 - price) a contract: Kalshi's maker fee on the markets that have one
 LOOSE_START = timedelta(minutes=15)  # v8.3.1: the same kick-off, for a game found on one team's name
 V84_STRATEGY = "sports_v84"
 V84_UNDER = 0.03  # the v8.4 order: three ticks under the ask
@@ -200,6 +208,19 @@ V72_STRATEGY, V991_STRATEGY = "sports_v72", "sports_v991"  # v7 / v9.9 bought wi
 V71_STRATEGY, V82_STRATEGY = "sports_v71", "sports_v82"
 CUT_LEAGUES = {"nba", "cbb", "cwbb"}  # v7.1 / v8.2: no basketball
 CUT_TYPES = {"soccer_exact_score", "soccer_halftime_result"}
+KALSHI_ORDERS = """
+CREATE TABLE IF NOT EXISTS kalshi_orders (
+    strategy TEXT NOT NULL, taken_at TEXT NOT NULL,
+    ticker TEXT NOT NULL, side TEXT NOT NULL,   -- the Kalshi market and the side bought: yes / no
+    token_id TEXT NOT NULL,                     -- the Polymarket token of the same outcome (results, predictions)
+    event_id TEXT, market_id TEXT NOT NULL, question TEXT, outcome TEXT NOT NULL,
+    start_time TEXT NOT NULL, end_date TEXT, price REAL NOT NULL, contracts REAL NOT NULL,
+    queue REAL NOT NULL,                        -- contracts already waiting at our price when we posted
+    status TEXT NOT NULL DEFAULT 'resting',     -- resting / filled / partial / unfilled
+    filled REAL, traded REAL, checked_at TEXT,
+    PRIMARY KEY (strategy, market_id)
+);
+"""
 MAKER_ORDERS = """
 CREATE TABLE IF NOT EXISTS maker_orders (
     strategy TEXT NOT NULL, taken_at TEXT NOT NULL, token_id TEXT NOT NULL, other_token TEXT,
@@ -636,6 +657,14 @@ async def main() -> None:
             games[lg] = [{**g, "espn_id": f"{lg}-{i}", "status": "STATUS_SCHEDULED"} for i, g in enumerate(us_pins.get(lg, []))]
         found_games = {e["id"]: match(e, games.get(e["slug"].split("-")[0], []), e["slug"].split("-")[0] in EXTRA)
                        for e in events}
+        kalshi_events = {}  # v8.3K
+        if LATE:
+            try:
+                kalshi_events = {lg: kalshi.kalshi_get(http, "/events", {"series_ticker": kalshi.KALSHI_SERIES[lg], "status": "open",
+                                                                        "with_nested_markets": "true"})
+                                 for lg in leagues & set(kalshi.KALSHI_SERIES)}
+            except httpx.HTTPError as exc:
+                pin_log.append(f"kalshi: {exc!r}")
         wanted = {f[0]["espn_id"]: f[0] for e in events if (f := found_games[e["id"]])
                   and e["slug"].split("-")[0] in espn.SOCCER}
         soccer_pins = pinnacle.soccer_games(http, list(wanted.values()), now, end,
@@ -693,7 +722,7 @@ async def main() -> None:
     v6 = load_v6()
     rows, new_bets = [], {STRATEGY: 0, V3_STRATEGY: 0, V4_STRATEGY: 0, V5_STRATEGY: 0, V6_STRATEGY: 0, V7_STRATEGY: 0,
                     V8_STRATEGY: 0, V9_STRATEGY: 0, V95_STRATEGY: 0, V96_STRATEGY: 0, V97_STRATEGY: 0, V98_STRATEGY: 0,
-                    V99_STRATEGY: 0, V81_STRATEGY: 0, V83_STRATEGY: 0, V84_STRATEGY: 0, V72_STRATEGY: 0, V991_STRATEGY: 0, V831_STRATEGY: 0, V832_STRATEGY: 0, V11_STRATEGY: 0, V111_STRATEGY: 0, V71_STRATEGY: 0, V82_STRATEGY: 0}
+                    V99_STRATEGY: 0, V81_STRATEGY: 0, V83_STRATEGY: 0, V84_STRATEGY: 0, V72_STRATEGY: 0, V991_STRATEGY: 0, V831_STRATEGY: 0, V832_STRATEGY: 0, V11_STRATEGY: 0, V111_STRATEGY: 0, V83K_STRATEGY: 0, V71_STRATEGY: 0, V82_STRATEGY: 0}
 
     def top(tok: str) -> tuple[float | None, float | None]:
         book = books.get(tok) or {}
@@ -742,6 +771,7 @@ async def main() -> None:
             if col not in columns:
                 conn.execute(f"ALTER TABLE predictions ADD COLUMN {col} {kind}")
         conn.executescript(MAKER_ORDERS)
+        conn.executescript(KALSHI_ORDERS)
         # the Bookmakers project (app.books, not a version): the French odds that came with Pinnacle's
         n_value = sum(bookmakers.record(conn, now, key, found) for key, found in odds_events.items())
         held = {(r[0], r[1]) for r in conn.execute(
@@ -749,6 +779,46 @@ async def main() -> None:
             (STRATEGY, V3_STRATEGY, V4_STRATEGY, V6_STRATEGY, V7_STRATEGY, V8_STRATEGY, V9_STRATEGY, V95_STRATEGY,
              V96_STRATEGY, V97_STRATEGY, V98_STRATEGY, V99_STRATEGY, V71_STRATEGY, V82_STRATEGY, V11_STRATEGY))}
         held |= {(r[0], r[1]) for r in conn.execute("SELECT strategy, market_id FROM maker_orders")}
+        held |= {(r[0], r[1]) for r in conn.execute("SELECT strategy, market_id FROM kalshi_orders")}
+        kal = httpx.Client(timeout=20)
+        kalshi_books, kalshi_games = {}, {}
+
+        def on_kalshi(strategy, e, m, idx, tok, label):
+            """v8.3K: the same outcome on Kalshi, an order 2 c under its ask, behind the orders at that price."""
+            if strategy in STOPPED or (strategy, str(m["id"])) in held or (ONLY and strategy not in ONLY):
+                return
+            lg = e["slug"].split("-")[0]
+            if str(e["id"]) not in kalshi_games:
+                kalshi_games[str(e["id"])] = kalshi.kalshi_match(e, kalshi_events.get(lg, [])) if lg in kalshi_events else {}
+            tickers = kalshi_games[str(e["id"])]
+            outcomes = [str(o) for o in parse_list(m.get("outcomes"))]
+            if outcomes and outcomes[0].lower() == "yes":  # soccer: a yes / no market per result
+                who, side = kalshi.side_of(m.get("groupItemTitle") or "", e.get("teams") or []), ("yes" if idx == 0 else "no")
+            else:
+                who, side = kalshi.side_of(label, e.get("teams") or []), "yes"
+            if who not in tickers:
+                return
+            ticker = tickers[who]
+            if ticker not in kalshi_books:
+                try:
+                    kalshi_books[ticker] = kalshi.book(kal, ticker)
+                except httpx.HTTPError:
+                    kalshi_books[ticker] = None
+            ob = kalshi_books[ticker]
+            other = ob and ob["no" if side == "yes" else "yes"]
+            if not other:
+                return
+            price = round(1 - other[0][0] - V83_UNDER, 4)
+            if price <= 0:
+                return
+            held.add((strategy, str(m["id"])))
+            new_bets[strategy] += 1
+            conn.execute(
+                """INSERT INTO kalshi_orders (strategy, taken_at, ticker, side, token_id, event_id, market_id, question,
+                   outcome, start_time, end_date, price, contracts, queue) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (strategy, taken_at, ticker, side, tok, str(e["id"]), str(m["id"]), f"{m['question']} -> {label}",
+                 "YES" if idx == 0 else "NO", e["startTime"], m.get("endDate"), price, STAKE / price,
+                 sum(q for pr, q in ob[side] if abs(pr - price) < 1e-9)))
 
         def post(strategy, e, m, idx, tok, other, label, price, queue):
             """v5 / v8.1: a resting buy order at `price`, filled or not decided by scripts.maker_fill.
@@ -826,6 +896,8 @@ async def main() -> None:
                             # v8.4: three ticks under, the same way
                             price = round(ask - V84_UNDER, 4)
                             post(V84_STRATEGY, e, m, idx, tok, toks[1 - idx], label, price, waiting(tok, price))
+                        if m.get("sportsMarketType") == "moneyline":
+                            on_kalshi(V83K_STRATEGY, e, m, idx, tok, label)
                     rows.append((taken_at, LATE_MODEL, e["slug"], str(m["id"]), tok, idx, label, m.get("sportsMarketType"),
                                  m.get("line"), e["startTime"], p, pb, po, ask, bid, cost,
                                  (p - cost) if cost else None, 0, pv3, alert, ppin, pv4, absents, bid_size, ask_size, pv6))
@@ -897,6 +969,7 @@ async def main() -> None:
                                  m.get("line"), e["startTime"], (ask + bid) / 2, None, None, ask, bid,
                                  cost, None, 0, None, None, None, None, None,
                                  bid_size, ask_size, (ask + bid) / 2))
+        kal.close()
         conn.executemany(
             "INSERT OR REPLACE INTO predictions (taken_at, model, event_slug, market_id, token_id, token_index,"
             " label, market_type, line, start_time, p_model, p_book, p_own, best_ask, best_bid, cost, edge, bet, p_v3, alert,"
@@ -918,7 +991,7 @@ async def main() -> None:
           f" | matched {len(events) - len(unmatched)} | modelled markets {len(priced)}"
           f" | new picks v2 {new_bets[STRATEGY]} v3 {new_bets[V3_STRATEGY]} v4 {new_bets[V4_STRATEGY]}"
           f" | v5 orders at our price {new_bets[V5_STRATEGY]} | v6 {new_bets[V6_STRATEGY]} | v7 {new_bets[V7_STRATEGY]}"
-          f" | v8 {new_bets[V8_STRATEGY]} | v9 {new_bets[V9_STRATEGY]} | v9.5 {new_bets[V95_STRATEGY]} | v9.6 {new_bets[V96_STRATEGY]} | v9.7 {new_bets[V97_STRATEGY]} | v9.8 {new_bets[V98_STRATEGY]} | v9.9 {new_bets[V99_STRATEGY]} | v7.1 {new_bets[V71_STRATEGY]} | v8.2 {new_bets[V82_STRATEGY]} | v8.1 orders {new_bets[V81_STRATEGY]} | v8.3 orders {new_bets[V83_STRATEGY]} | v8.4 orders {new_bets[V84_STRATEGY]} | v7.2 orders {new_bets[V72_STRATEGY]} | v9.9.1 orders {new_bets[V991_STRATEGY]} | v8.3.1 orders {new_bets[V831_STRATEGY]} | v8.3.2 orders {new_bets[V832_STRATEGY]} | v11 {new_bets[V11_STRATEGY]} | v11.1 orders {new_bets[V111_STRATEGY]}{' (late run, until ' + CUTOFF + ')' if LATE else ''}"
+          f" | v8 {new_bets[V8_STRATEGY]} | v9 {new_bets[V9_STRATEGY]} | v9.5 {new_bets[V95_STRATEGY]} | v9.6 {new_bets[V96_STRATEGY]} | v9.7 {new_bets[V97_STRATEGY]} | v9.8 {new_bets[V98_STRATEGY]} | v9.9 {new_bets[V99_STRATEGY]} | v7.1 {new_bets[V71_STRATEGY]} | v8.2 {new_bets[V82_STRATEGY]} | v8.1 orders {new_bets[V81_STRATEGY]} | v8.3 orders {new_bets[V83_STRATEGY]} | v8.4 orders {new_bets[V84_STRATEGY]} | v7.2 orders {new_bets[V72_STRATEGY]} | v9.9.1 orders {new_bets[V991_STRATEGY]} | v8.3.1 orders {new_bets[V831_STRATEGY]} | v8.3.2 orders {new_bets[V832_STRATEGY]} | v11 {new_bets[V11_STRATEGY]} | v11.1 orders {new_bets[V111_STRATEGY]} | v8.3K orders {new_bets[V83K_STRATEGY]}{' (late run, until ' + CUTOFF + ')' if LATE else ''}"
           f" | total v2 picks {total_bets} | bookmakers: {n_value} value bets")
     gaps = [abs(r[2] - r[5]) for r in priced if r[5] is not None]
     print(f"  Pinnacle odds: {n_pin} events, {len(gaps)} markets"

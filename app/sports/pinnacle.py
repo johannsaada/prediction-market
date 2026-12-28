@@ -69,18 +69,28 @@ def us_games(client: httpx.Client, leagues: set[str], start: datetime, end: date
     left = {k: None for k in keys}  # credits left, learnt from the response headers
     out = {}
     for lg in sorted(leagues & set(ODDS_SPORTS)):
-        usable = [k for k in keys if left[k] is None or left[k] >= MIN_CREDITS + ODDS_RESERVE + 3]
+        # a spent key answers 401 (429 if too fast): the league goes to the next key instead of being lost
+        # (until 28 Dec the first leagues of a run, often the NBA, went without Pinnacle that way)
+        for _ in range(len(keys)):
+            usable = [k for k in keys if left[k] is None or left[k] >= MIN_CREDITS + ODDS_RESERVE + 3]
+            if not usable:
+                break
+            key = max(usable, key=lambda k: left[k] if left[k] is not None else 10**6)
+            r = client.get(f"{ODDS_API}/sports/{ODDS_SPORTS[lg]}/odds", params={
+                "apiKey": key, "bookmakers": BOOKMAKERS, "markets": "h2h,spreads,totals", "oddsFormat": "american",
+                "commenceTimeFrom": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "commenceTimeTo": end.strftime("%Y-%m-%dT%H:%M:%SZ")})
+            if r.headers.get("x-requests-remaining"):
+                left[key] = float(r.headers["x-requests-remaining"])
+            if r.status_code not in (401, 429):
+                break
+            left[key] = 0.0
+        else:
+            r = None
         if not usable:
             log.append(f"the-odds-api: no credits left, {lg} skipped")
             continue
-        key = max(usable, key=lambda k: left[k] if left[k] is not None else 10**6)
-        r = client.get(f"{ODDS_API}/sports/{ODDS_SPORTS[lg]}/odds", params={
-            "apiKey": key, "bookmakers": BOOKMAKERS, "markets": "h2h,spreads,totals", "oddsFormat": "american",
-            "commenceTimeFrom": start.strftime("%Y-%m-%dT%H:%M:%SZ"), "commenceTimeTo": end.strftime("%Y-%m-%dT%H:%M:%SZ")})
-        if r.headers.get("x-requests-remaining"):
-            left[key] = float(r.headers["x-requests-remaining"])
-        if r.status_code != 200:
-            log.append(f"the-odds-api {lg}: HTTP {r.status_code}")
+        if r is None or r.status_code != 200:
+            log.append(f"the-odds-api {lg}: HTTP {r.status_code if r is not None else 401}")
             continue
         out[lg] = [g for g in map(_odds_api_game, r.json()) if g]
         if raw is not None:
