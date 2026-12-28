@@ -123,6 +123,13 @@ def test_v8_3_2_tennis_and_e_sport():
     assert [(b["version"], b["sport"]) for b in load_bets(conn)] == [("v8.3.2", "Tennis"), ("v8.3.2", "E-sport")]
 
 
+def test_v11_at_the_ask_and_v11_1_resting():
+    conn = db(("sports_v11", 0.60, "closed", 1.0, 20, 0.60, "cs2-eac-invict1-2026-12-28"),
+              ("sports_v111", 0.59, "closed", 1.0, None, 0.60, "dota2-pandil-trolld-2026-12-28"))
+    assert [(b["version"], b["sport"], b["status"]) for b in load_bets(conn)] == \
+        [("v11", "E-sport", "gagné"), ("v11.1", "E-sport", "gagné")]
+
+
 def test_v7_2_and_v9_9_1_are_resting_orders():
     conn = db(("sports_v72", 0.59, "closed", 1.0, None, 0.60, "nba-lal-bos-2026-11-28"),
               ("sports_v991", 0.59, "closed", 0.0, None, 0.60, "nba-lal-bos-2026-11-28"))

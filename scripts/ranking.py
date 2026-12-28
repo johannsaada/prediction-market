@@ -42,7 +42,7 @@ MIN_GAMES = 10
 NO_SELLER = 0.25
 TIGHT = 0.10
 # The versions shown (the others stopped on 29 Nov); each counts only the bets where the whole $10 was on sale.
-MODELS = {"sports_v991": "v9.9.1", "sports_v99": "v9.9", "sports_v97": "v9.7", "sports_v96": "v9.6", "sports_v9": "v9", "sports_v82": "v8.2", "sports_v81": "v8.1", "sports_v83": "v8.3", "sports_v84": "v8.4", "sports_v831": "v8.3.1", "sports_v832": "v8.3.2",
+MODELS = {"sports_v991": "v9.9.1", "sports_v99": "v9.9", "sports_v97": "v9.7", "sports_v96": "v9.6", "sports_v9": "v9", "sports_v82": "v8.2", "sports_v81": "v8.1", "sports_v83": "v8.3", "sports_v84": "v8.4", "sports_v831": "v8.3.1", "sports_v832": "v8.3.2", "sports_v11": "v11", "sports_v111": "v11.1",
           "sports_v8": "v8", "sports_v72": "v7.2", "sports_v71": "v7.1", "sports_v7": "v7", "sports_v4": "v4"}
 HTML = Path("data/classement.html")
 REPORTS = Path("data/reports")
@@ -54,7 +54,8 @@ def sport(league: str) -> str:
     if league in espn.SOCCER:
         return "Football"
     return {"nba": "Basket", "cbb": "Basket", "cwbb": "Basket", "euroleague": "Basket", "bknbl": "Basket", "atp": "Tennis", "wta": "Tennis", "itf": "Tennis",
-            "cs2": "E-sport", "dota2": "E-sport", "val": "E-sport", "lol": "E-sport", "nfl": "Football US",
+            "cs2": "E-sport", "dota2": "E-sport", "val": "E-sport", "lol": "E-sport", "mlbb": "E-sport",
+            "codmw": "E-sport", "r6siege": "E-sport", "ow": "E-sport", "nfl": "Football US",
             "cfb": "Football US", "nhl": "Hockey"}.get(league, league)
 
 
